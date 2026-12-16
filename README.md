@@ -1,0 +1,132 @@
+# Hiring Dashboard
+
+A recruitment workspace for one business: vacancies, a searchable talent database with private resume storage, job pipelines, daily tasks, roles and an audit trail. It is being built in phases from the product brief; this is **Phase 1: Foundation**.
+
+**Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS) on **Vercel**, and **Supabase** for sign-in, the Postgres database and file storage.
+
+---
+
+## What Phase 1 includes
+
+| Area | What works now |
+| --- | --- |
+| Sign-in and roles | Email and password accounts. Four roles from the brief: **Owner**, **Recruiter**, **Approver**, **Viewer**. The first account becomes the Owner; later accounts start as Viewers until the Owner changes their role in Settings. |
+| Access rules | Enforced in the database with row level security, not just hidden in the UI (see [Roles](#roles)). |
+| Jobs / Vacancies | Create, edit, filter and search vacancies; status (draft, open, on hold, closed, filled); salary in LPA or other units; missing details (salary, location, experience…) are flagged instead of guessed. |
+| Pipelines | Each vacancy has a board with the brief's stages (New → AI Review Ready → Shortlisted → … → Joined, plus On Hold / Rejected / Withdrawn). Moving to On Hold, Rejected or Withdrawn requires a reason. Every move is kept in a status history. |
+| Talent Database | Add and edit candidates; filter by text, skill, location, experience, expected CTC and source. Salary and notice period carry a "where did this come from" label (from resume, candidate confirmed, …). Possible duplicates (same email or phone) are flagged before saving, never merged automatically. Consent status and a retention date (24 months by default) are stored for every profile. |
+| Resumes | Upload PDF, Word, RTF, text or image files (max 10 MB) to a **private** storage bucket. New uploads become new versions; old versions are kept. Files open through short-lived signed links. |
+| Today's Tasks | Tasks must link to a vacancy or candidate and can say why they exist; priority, due date, owner, reschedule, take, complete, reopen. |
+| Incoming Leads | Applications awaiting first review, plus recently added candidates not linked to any vacancy. |
+| Overview | The brief's overview cards: active vacancies, new applications, awaiting review, interviews, follow-ups due, offers awaiting approval, joining soon, talent pool growth, integration failures. |
+| Analytics | Live counts by stage and by source. |
+| Settings | Your name, team roles and activation (Owner), integration status, and the audit history (Owner and Approver). |
+| Audit trail | Every insert, update and delete on the main records is written to an append-only audit log by the database itself. |
+
+The database already holds the tables for later phases (interviews, offers, communications, approvals, integrations), with their access rules. For example, an offer cannot be marked released before an Owner or Approver has approved it, and approvers cannot approve their own requests.
+
+**Not in Phase 1 (on purpose):** no AI features yet, and LinkedIn, Outlook and WhatsApp are **not connected**. The Settings page shows them as "not connected" rather than pretending. Follow-ups, Interviews, Offers & Joining and Communications are placeholder pages that say which phase brings them.
+
+---
+
+## Set it up
+
+You need: a free [Supabase](https://supabase.com) account, a free [Vercel](https://vercel.com) account, and this GitHub repository.
+
+### 1. Create the Supabase project
+
+1. In Supabase, click **New project**. Pick a region close to the users (for Chennai: **Mumbai, ap-south-1**). Save the database password somewhere safe.
+2. When it is ready, open **SQL Editor → New query**, paste the whole of [`supabase/migrations/20261216000000_phase1_foundation.sql`](supabase/migrations/20261216000000_phase1_foundation.sql) and click **Run**. This creates the tables, access rules, audit trail and the private `candidate-documents` storage bucket.
+3. Optional: to try it with sample data, run [`supabase/seed.sql`](supabase/seed.sql) the same way. It adds three fictional vacancies, six fictional candidates, five applications and four tasks. Skip this for the real client workspace, or delete the sample records later.
+
+> Prefer the command line? With the [Supabase CLI](https://supabase.com/docs/guides/cli): `supabase link --project-ref <ref>` then `supabase db push` (add `--include-seed` for sample data).
+
+### 2. Configure sign-in
+
+In Supabase **Authentication → URL Configuration**:
+
+- **Site URL:** your Vercel URL, for example `https://hiring-dashboard.vercel.app` (use `http://localhost:3000` until you deploy).
+- **Redirect URLs:** add `https://<your-vercel-url>/auth/confirm` and `http://localhost:3000/auth/confirm`.
+
+Then:
+
+1. Open the deployed app (or run it locally) and **create the Owner account first**. The very first account automatically becomes the Owner.
+2. Add the rest of the team: either ask them to sign up, or invite them from **Authentication → Users → Invite user**. They start as Viewers; set their role in the app under **Settings & Integrations → Team**.
+3. Once everyone has an account, turn off public sign-ups in **Authentication → Sign In / Providers → Allow new users to sign up**, so only invited people can join.
+4. Recommended: turn on multi-factor authentication and leave email confirmation on.
+
+### 3. Run it on your computer (optional)
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in the two values below
+npm run dev                  # http://localhost:3000
+```
+
+The two values are in Supabase under **Project Settings → API Keys**:
+
+| Variable | Where to find it |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL, like `https://abcd1234.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The **publishable** key (`sb_publishable_…`). Older projects can set `NEXT_PUBLIC_SUPABASE_ANON_KEY` to the legacy anon key instead. |
+
+Never put the **secret** / service-role key in this app: it is not needed, and every request runs with the signed-in user's permissions.
+
+### 4. Deploy on Vercel
+
+1. In Vercel, **Add New → Project** and import the `HRDB` GitHub repository. The framework is detected as Next.js; keep the defaults.
+2. Under **Environment Variables**, add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (and optionally `NEXT_PUBLIC_SITE_URL` set to the Vercel URL).
+3. Click **Deploy**. Copy the URL Vercel gives you into the Supabase Site URL and Redirect URLs (step 2).
+
+Every push to `main` then redeploys automatically, and pull requests get preview links.
+
+### Local Supabase for development (optional)
+
+With Docker and the Supabase CLI installed, `supabase start` runs the whole backend locally and applies the migration and seed automatically. It prints a local URL and publishable key for `.env.local`.
+
+---
+
+## Roles
+
+| Role | Can do |
+| --- | --- |
+| **Owner / Super Admin** | Everything: all vacancies and candidates, team roles, vacancy assignment, deleting candidates, integrations, audit history. At least one active Owner is always kept. |
+| **Recruiter / Hiring Manager** | Sees all vacancies and the whole talent database. Adds candidates, uploads resumes, creates vacancies. Moves candidates through the pipeline of vacancies they own or are assigned to. |
+| **Approver** | Sees vacancies, candidates, documents and the audit history. Decides approvals and approves offers (the screens for these come in Phase 5). |
+| **Viewer / Department Head** | Read-only, and only for vacancies the Owner assigns to them (and the candidates in those pipelines). No access to resume files. |
+
+The Owner assigns people to a vacancy on the vacancy page (**Team** card).
+
+---
+
+## Project layout
+
+```
+src/
+  app/
+    (app)/            signed-in screens: overview, jobs, candidates, leads, tasks, settings…
+    auth/             email confirmation and sign-out
+    documents/[id]/   opens a stored file through a signed link
+    login/            sign in / create account
+  components/         layout, sidebar and shared UI
+  lib/                Supabase clients, auth helpers, constants, formatting
+  proxy.ts            keeps the session fresh and redirects signed-out visitors
+supabase/
+  migrations/         database schema, access rules, audit trail, storage
+  seed.sql            fictional sample data
+```
+
+Useful commands: `npm run dev`, `npm run build`, `npm run lint`, `npm run typecheck`.
+
+---
+
+## Next phases
+
+1. **Foundation** (this release)
+2. **Resume intelligence:** resume parsing, natural-language talent search, duplicate review and merge, matching with explanations.
+3. **Job and lead automation:** requirement intake (dashboard and ChatGPT), AI job descriptions and post previews, approved publishing (LinkedIn and careers page), lead capture.
+4. **Daily operations:** automatic tasks, follow-ups, Outlook email and calendar, WhatsApp Business, interviews and feedback.
+5. **Offers and analytics:** offer templates and approvals, joining checklists, reports and exports.
+6. **Optimisation:** advanced matching, configurable workflows, monitoring, more integrations.
