@@ -1,6 +1,6 @@
 # Hiring Dashboard
 
-A recruitment workspace for one business: vacancies, a searchable talent database with private resume storage, job pipelines, daily tasks, roles and an audit trail. It is being built in phases from the product brief; this is **Phase 1: Foundation**.
+A recruitment workspace for one business: vacancies, a searchable talent database with private resume storage, job pipelines, daily tasks, roles and an audit trail. It is being built in phases from the product brief: **Phase 1 (Foundation)** and **Phase 2 (Resume intelligence)** are in.
 
 **Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS) on **Vercel**, and **Supabase** for sign-in, the Postgres database and file storage.
 
@@ -36,7 +36,33 @@ The database already holds the tables for later phases (interviews, offers, comm
 - **Analytics:** weekly volume, stage and source breakdowns, source quality, paused and closed outcomes, and a per-vacancy table.
 - Works on phones: the sidebar becomes a slide-out menu.
 
-**Not in Phase 1 (on purpose):** no AI features yet, and LinkedIn, Outlook and WhatsApp are **not connected**. The Settings page shows them as "not connected" rather than pretending. Follow-ups, Interviews, Offers & Joining and Communications are placeholder pages that say which phase brings them.
+**Not in Phase 1 (on purpose):** LinkedIn, Outlook and WhatsApp are **not connected**. The Settings page shows them as "not connected" rather than pretending. Follow-ups, Interviews, Offers & Joining and Communications are placeholder pages that say which phase brings them.
+
+---
+
+## What Phase 2 adds: resume intelligence
+
+| Area | What works now |
+| --- | --- |
+| Resume reading | Every uploaded resume (PDF, Word .docx, text, RTF, scanned PDF or photo) is read automatically. Claude fills the profile's empty fields: name, contacts, location, title, employer, experience, skills, education, work history, a short summary, and CTC / notice period **only if the resume states them**. Old `.doc` files can't be read; the page says so. |
+| Source labels | Each value shows where it came from: *From resume*, *Inferred* (for example department or experience calculated from dates), *Recruiter entered*, *Candidate confirmed* or *Unknown*. Values a person typed are never overwritten: if the resume says something different, the file shows the difference with a **Use resume value** button. |
+| Add from a resume | **Talent Database → Add candidate → Add from a resume**: upload the file, optionally pick a vacancy, and the profile is created and filled from it. |
+| Duplicates | Checked whenever a candidate is added, edited or a resume is read: same email, same phone (last 10 digits), or a similar name with the same employer, location or several shared skills. Suggestions appear on the profile and under **Talent Database → Possible duplicates**, where a person picks which record to keep and, field by field, which value wins, or marks them as different people. Nothing is merged automatically; the removed record is kept as a snapshot in the merge history and the audit log. |
+| Natural-language search | **Ask the talent pool**, e.g. *"Finance candidates in Chennai with around four years of experience and expected CTC below 8 LPA"*. The request is turned into the normal filters (keywords over profile and resume text, skill, location, experience, CTC, notice period), which stay visible and editable. |
+| Matching | On a vacancy, **Search the talent pool** compares every stored candidate who is not already in the pipeline. A quick keyword and range check ranks everyone, then Claude reviews the best 10 against the mandatory and preferred criteria, experience, location and budget. Each suggestion shows a score, strengths, gaps, missing information, things to check and a requirement-by-requirement table with evidence. On a candidate, **Check against open vacancies** does the reverse. When a resume is read, applications in *New* move to *AI Review Ready* with a fresh match score. |
+| Safeguards | Scores never reject or hide anyone; a person adds suggestions to the pipeline. Prompts tell the model not to record or use age, gender, marital status, religion, caste, nationality, health, photos or other protected characteristics. Candidates who withdrew consent or are past their retention date are left out of matching. |
+
+### Turning on AI (Claude)
+
+AI features need an Anthropic API key. Create one in the [Claude Console](https://platform.claude.com/) (**API keys**), then add it to Vercel under **Project → Settings → Environment Variables** as `ANTHROPIC_API_KEY` (mark it *Sensitive*) and redeploy. Optionally set `ANTHROPIC_MODEL` (default `claude-opus-5-5`).
+
+**Without a key the app still works:** resumes are stored and read for text and contact details, search uses simple patterns for place, years, CTC and notice period plus keyword search over resume text, and matching uses the keyword and range check. **Settings & Integrations** shows whether AI is connected.
+
+Resumes are sent to Anthropic's API for reading and matching. Mention this in the privacy notice you give candidates.
+
+### Database update for Phase 2
+
+Run [`supabase/migrations/20261217000000_phase2_resume_intelligence.sql`](supabase/migrations/20261217000000_phase2_resume_intelligence.sql) once in the Supabase SQL Editor (or `supabase db push`). Existing resumes can be read with the **Read resume** button next to each file.
 
 ---
 
@@ -137,8 +163,8 @@ Useful commands: `npm run dev`, `npm run build`, `npm run lint`, `npm run typech
 
 ## Next phases
 
-1. **Foundation** (this release)
-2. **Resume intelligence:** resume parsing, natural-language talent search, duplicate review and merge, matching with explanations.
+1. **Foundation** (done)
+2. **Resume intelligence** (this release): resume parsing, natural-language talent search, duplicate review and merge, matching with explanations.
 3. **Job and lead automation:** requirement intake (dashboard and ChatGPT), AI job descriptions and post previews, approved publishing (LinkedIn and careers page), lead capture.
 4. **Daily operations:** automatic tasks, follow-ups, Outlook email and calendar, WhatsApp Business, interviews and feedback.
 5. **Offers and analytics:** offer templates and approvals, joining checklists, reports and exports.
