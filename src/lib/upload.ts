@@ -11,7 +11,7 @@ export async function uploadCandidateDocument(
   candidateId: string,
   file: File,
   opts: { kind?: string; source?: string } = {},
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; id?: string }> {
   if (file.size > MAX_UPLOAD_BYTES) return { error: "File is larger than 10 MB." };
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(-120);
   const path = `${candidateId}/${crypto.randomUUID()}-${safeName}`;

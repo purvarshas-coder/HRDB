@@ -7,6 +7,9 @@ import { Badge, Card, DefinitionList, EmptyState, JobStatusBadge, PageHeader, Pr
 import { StageMover } from "@/components/stage-mover";
 import { AddToPipeline } from "@/components/add-to-pipeline";
 import { SubmitButton } from "@/components/submit-button";
+import { MatchDisclaimer, MatchList, type MatchRow } from "@/components/intelligence/match-list";
+import { FindMatchesButton } from "@/components/intelligence/find-matches-button";
+import { aiEnabled } from "@/lib/ai/client";
 import { formatDate, formatExperience, formatSalaryRange } from "@/lib/format";
 import {
   EMPLOYMENT_TYPES,
@@ -25,6 +28,8 @@ import type { Job, Profile, Task } from "@/lib/types";
 import { setJobStatus, setJobTeam } from "../actions";
 
 export const metadata: Metadata = { title: "Vacancy" };
+// AI reading and matching run in server actions on this page and can take a while.
+export const maxDuration = 300;
 
 type AppRow = {
   id: string;
@@ -88,6 +93,16 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const board = PIPELINE_STAGES.filter((s) => !REASON_STAGES.includes(s));
   const closed = applications.filter((a) => REASON_STAGES.includes(a.stage));
   const missing = missingDetails(job);
+
+  // Talent pool suggestions (Phase 2).
+  const { data: matchRows } = await supabase
+    .from("candidate_job_matches")
+    .select("*, candidate:candidates(id, full_name, current_title, location)")
+    .eq("job_id", id)
+    .order("score", { ascending: false })
+    .limit(25);
+  const inPipelineIds = new Set(applications.map((a) => a.candidate?.id).filter((x): x is string => Boolean(x)));
+  const suggestions = ((matchRows ?? []) as MatchRow[]).filter((m) => !inPipelineIds.has(m.candidate_id));
 
   return (
     <>
@@ -179,6 +194,24 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             </ul>
           </div>
         ) : null}
+      </Card>
+
+      <Card
+        title={`Suggested from the Talent Database${suggestions.length ? ` (${suggestions.length})` : ""}`}
+        className="mb-6"
+        actions={isRecruiter ? <FindMatchesButton jobId={id} again={suggestions.length > 0} /> : null}
+      >
+        {suggestions.length ? (
+          <div className="space-y-3">
+            <MatchList matches={suggestions} showAdd={isRecruiter} inPipeline={inPipelineIds} />
+            <MatchDisclaimer />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Search stored candidates before paying for advertising.{" "}
+            {aiEnabled() ? "The best keyword matches are reviewed by AI, with reasons." : "AI is off, so candidates are compared by keywords, experience, location and budget."}
+          </p>
+        )}
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">

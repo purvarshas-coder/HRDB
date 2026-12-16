@@ -66,8 +66,19 @@ export type Candidate = {
   legal_basis: string | null;
   retention_until: string | null;
   notes: string | null;
+  summary: string | null;
+  work_history: WorkHistoryItem[];
+  field_sources: Record<string, string>;
   created_at: string;
   updated_at: string;
+};
+
+export type WorkHistoryItem = {
+  employer: string;
+  title: string | null;
+  start: string | null;
+  end: string | null;
+  description: string | null;
 };
 
 export type Application = {
@@ -92,7 +103,32 @@ export type DocumentRow = {
   size_bytes: number | null;
   version: number;
   source: RecordSource;
+  parse_status: "not_started" | "processing" | "parsed" | "text_only" | "failed" | "unsupported";
+  parse_error: string | null;
+  parsed_data: { conflicts?: { field: string; current: unknown; resume: unknown }[]; note?: string } | null;
+  parse_model: string | null;
+  extracted_at: string | null;
   created_at: string;
+};
+
+export type MatchPoint = { point: string; evidence: string };
+export type RequirementCheck = { requirement: string; status: "met" | "partly_met" | "not_met" | "unknown"; evidence: string };
+
+export type CandidateJobMatch = {
+  id: string;
+  candidate_id: string;
+  job_id: string;
+  score: number;
+  fit: "strong" | "good" | "partial" | "weak";
+  summary: string;
+  strengths: MatchPoint[];
+  gaps: MatchPoint[];
+  missing_information: string[];
+  concerns: string[];
+  requirement_checks: RequirementCheck[];
+  method: "ai" | "rules";
+  model: string | null;
+  updated_at: string;
 };
 
 export type Task = {
