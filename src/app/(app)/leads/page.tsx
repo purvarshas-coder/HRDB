@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Card, EmptyState, PageHeader, StageBadge } from "@/components/ui";
+import { Inbox, Link2, Plug, UserSearch } from "lucide-react";
+import { Avatar, Card, EmptyState, PageHeader, StageBadge } from "@/components/ui";
 import { StageMover } from "@/components/stage-mover";
 import { daysAgoISO, formatDate } from "@/lib/format";
 import { RECORD_SOURCES, type PipelineStage, type RecordSource } from "@/lib/constants";
@@ -50,30 +51,38 @@ export default async function LeadsPage() {
     <>
       <PageHeader
         title="Incoming Leads"
+        eyebrow="Hiring"
         description="Applications waiting for a first review, and new talent-pool candidates not yet linked to a vacancy."
       />
 
-      <div className="mb-6 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
-        <span className="font-medium">Intake channels:</span>{" "}
-        {intake.map((i, n) => (
-          <span key={i.provider}>
-            {n ? " · " : ""}
-            {i.display_name}{" "}
-            <span className={i.status === "connected" ? "text-emerald-700" : i.status === "error" ? "text-red-700" : "text-slate-500"}>
-              ({i.status === "not_connected" ? `not connected, Phase ${i.planned_phase}` : i.status.replace("_", " ")})
-            </span>
-          </span>
-        ))}
-        . Until channels are connected, leads come from manual entry and resume uploads.
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {intake.map((i) => {
+          const on = i.status === "connected";
+          const err = i.status === "error";
+          return (
+            <div key={i.provider} className="card flex min-w-0 items-center gap-3 px-4 py-3">
+              <span className={`flex size-9 items-center justify-center rounded-lg ${on ? "bg-emerald-50 text-emerald-700" : err ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-500"}`}>
+                <Plug className="size-4" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-slate-900">{i.display_name}</p>
+                <p className={`text-xs ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>
+                  {i.status === "not_connected" ? `Not connected · Phase ${i.planned_phase}` : i.status.replace("_", " ")}
+                </p>
+              </div>
+            </div>
+          );
+        })}
       </div>
+      <p className="-mt-3 mb-6 text-xs text-slate-500">Until channels are connected, leads come from manual entry and resume uploads.</p>
 
-      <Card title={`Awaiting review (${rows.length})`} className="mb-6">
+      <Card title="Awaiting review" subtitle={`${rows.length} application${rows.length === 1 ? "" : "s"} need a first look`} icon={Inbox} className="mb-6">
         {rows.length === 0 ? (
-          <EmptyState title="No applications waiting for review" />
+          <EmptyState title="No applications waiting for review" icon={Inbox}>New applications appear here first.</EmptyState>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="text-left text-xs font-medium tracking-wide text-slate-500 uppercase">
+              <thead className="border-b border-slate-100 text-left text-xs font-medium text-slate-500">
                 <tr>
                   <th className="py-2 pr-4">Candidate</th>
                   <th className="py-2 pr-4">Vacancy</th>
@@ -87,10 +96,15 @@ export default async function LeadsPage() {
                 {rows.map((r) => (
                   <tr key={r.id} className="align-top">
                     <td className="py-3 pr-4">
-                      {r.candidate ? <Link href={`/candidates/${r.candidate.id}`} className="font-medium text-slate-900 hover:underline">{r.candidate.full_name}</Link> : null}
-                      <p className="text-xs text-slate-500">
-                        {[r.candidate?.current_title, r.candidate?.location, r.candidate?.total_experience_years != null ? `${r.candidate.total_experience_years} yrs` : null].filter(Boolean).join(" · ")}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <Avatar name={r.candidate?.full_name} size="sm" />
+                        <div className="min-w-0">
+                          {r.candidate ? <Link href={`/candidates/${r.candidate.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{r.candidate.full_name}</Link> : null}
+                          <p className="text-xs text-slate-500">
+                            {[r.candidate?.current_title, r.candidate?.location, r.candidate?.total_experience_years != null ? `${r.candidate.total_experience_years} yrs` : null].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 pr-4">{r.job ? <Link href={`/jobs/${r.job.id}`} className="link">{r.job.title}</Link> : "—"}</td>
                     <td className="py-3 pr-4 text-slate-700">{RECORD_SOURCES[r.source]}</td>
@@ -106,19 +120,20 @@ export default async function LeadsPage() {
       </Card>
 
       {profile.role !== "viewer" ? (
-        <Card title={`Unassigned review queue (${unassigned.length})`}>
+        <Card title="Unassigned review queue" subtitle={`${unassigned.length} new in the pool, not linked to a vacancy`} icon={UserSearch}>
           <p className="mb-3 text-xs text-slate-500">Candidates added in the last 14 days who are not linked to any vacancy yet.</p>
           {unassigned.length === 0 ? (
             <p className="text-sm text-slate-500">Nothing unassigned.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {unassigned.map((c) => (
-                <li key={c.id} className="flex items-center justify-between py-2 text-sm">
-                  <span>
-                    <Link href={`/candidates/${c.id}`} className="font-medium hover:underline">{c.full_name}</Link>
+                <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm">
+                  <Avatar name={c.full_name} size="sm" />
+                  <span className="block min-w-0 flex-1 truncate">
+                    <Link href={`/candidates/${c.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{c.full_name}</Link>
                     <span className="text-slate-500"> · {c.current_title ?? "—"} · {RECORD_SOURCES[c.source]} · {formatDate(c.created_at)}</span>
                   </span>
-                  <Link href={`/candidates/${c.id}`} className="link text-xs">Link to vacancy</Link>
+                  <Link href={`/candidates/${c.id}`} className="btn-secondary px-2.5 py-1 text-xs"><Link2 className="size-3.5" aria-hidden /> Link to vacancy</Link>
                 </li>
               ))}
             </ul>

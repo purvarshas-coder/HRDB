@@ -1,15 +1,29 @@
 import { Sidebar } from "@/components/sidebar";
+import { CommandPalette } from "@/components/command-palette";
 import { getCurrentProfile } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 import { ROLE_LABELS } from "@/lib/constants";
+import { todayISO } from "@/lib/format";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const profile = await getCurrentProfile();
+  const supabase = await createClient();
+  const count = { count: "exact" as const, head: true };
+  const [tasksDue, awaiting] = await Promise.all([
+    supabase.from("tasks").select("id", count).in("status", ["open", "in_progress"]).lte("due_date", todayISO()),
+    supabase.from("applications").select("id", count).in("stage", ["new", "ai_review_ready"]),
+  ]);
 
   return (
     <div className="min-h-screen">
-      <Sidebar name={profile.full_name ?? profile.email ?? "Signed in"} roleLabel={ROLE_LABELS[profile.role]} />
-      <main className="lg:pl-64">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
+      <Sidebar
+        name={profile.full_name ?? profile.email ?? "Signed in"}
+        roleLabel={ROLE_LABELS[profile.role]}
+        counts={{ tasks: tasksDue.count ?? 0, leads: awaiting.count ?? 0 }}
+      />
+      <CommandPalette canCreate={profile.role === "owner" || profile.role === "recruiter"} />
+      <main className="app-backdrop min-h-screen lg:pl-[264px]">
+        <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">{children}</div>
       </main>
     </div>
   );

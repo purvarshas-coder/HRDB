@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
+import { History, KeyRound, Plug, UserCog, Users } from "lucide-react";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
@@ -42,17 +43,17 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings & Integrations" description="Team access, connected channels and the audit trail." />
+      <PageHeader eyebrow="Insights" title="Settings & Integrations" description="Team access, connected channels and the audit trail." />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Your account">
+        <Card title="Your account" icon={UserCog}>
           <MyNameForm name={profile.full_name ?? ""} />
           <p className="mt-3 text-sm text-slate-600">
             Role: <span className="font-medium">{ROLE_LABELS[profile.role]}</span>
           </p>
         </Card>
 
-        <Card title="Roles">
+        <Card title="Roles" icon={KeyRound}>
           <ul className="space-y-1.5 text-sm text-slate-700">
             <li><span className="font-medium">Owner:</span> full access, team roles, integrations, approvals, deletions.</li>
             <li><span className="font-medium">Recruiter:</span> adds candidates and vacancies; manages pipelines they own or are assigned to.</li>
@@ -62,7 +63,7 @@ export default async function SettingsPage() {
         </Card>
       </div>
 
-      <Card title="Team" className="mt-6">
+      <Card title="Team" icon={Users} className="mt-6">
         {isOwner ? (
           <>
             <p className="mb-2 text-xs text-slate-500">
@@ -94,7 +95,7 @@ export default async function SettingsPage() {
         )}
       </Card>
 
-      <Card title="Integrations" className="mt-6">
+      <Card title="Integrations" icon={Plug} className="mt-6">
         <p className="mb-3 text-sm text-slate-600">
           Nothing is connected yet. Each channel is added in its build phase through official APIs or approved partners; until then, enter leads manually.
         </p>
@@ -113,7 +114,7 @@ export default async function SettingsPage() {
       </Card>
 
       {seesAudit ? (
-        <Card title="Audit history (latest 50)" className="mt-6">
+        <Card title="Audit history" subtitle="Latest 50 changes" icon={History} className="mt-6">
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-left text-xs font-medium tracking-wide text-slate-500 uppercase">

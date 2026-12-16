@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
+import { CircleCheckBig, Plus } from "lucide-react";
 import { Card, EmptyState, PageHeader, PriorityBadge } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDate, todayISO } from "@/lib/format";
@@ -73,6 +74,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   return (
     <>
       <PageHeader
+        eyebrow="Workspace"
         title="Today's Tasks"
         description="Every task links to a vacancy or candidate and says why it exists. Automatic task creation from hiring events arrives in Phase 4."
       />
@@ -84,19 +86,19 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                 <Link
                   key={v}
                   href={qs(v, mine)}
-                  className={`rounded-full px-3 py-1 text-sm ${v === view ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}
+                  className={v === view ? "chip-on" : "chip-off"}
                 >
                   {VIEWS[v]}
                 </Link>
               ))}
             </nav>
-            <Link href={qs(view, !mine)} className="text-sm text-slate-600 hover:underline">
+            <Link href={qs(view, !mine)} className="btn-ghost text-sm">
               {mine ? "Showing mine · show everyone's" : "Showing everyone's · show only mine"}
             </Link>
           </div>
           {error ? <p className="text-sm text-red-600">{error.message}</p> : null}
           {tasks.length === 0 ? (
-            <EmptyState title={view === "done" ? "Nothing completed yet" : "You're clear"}>
+            <EmptyState icon={CircleCheckBig} title={view === "done" ? "Nothing completed yet" : "You're clear"}>
               {view === "today" ? "No tasks due today or overdue." : null}
             </EmptyState>
           ) : (
@@ -104,7 +106,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
               {tasks.map((t) => {
                 const overdue = t.status !== "done" && t.due_date !== null && t.due_date < today;
                 return (
-                  <li key={t.id} className="card p-4">
+                  <li key={t.id} className={`card p-4 transition hover:shadow-lift ${overdue ? "border-l-4 border-l-red-400" : ""}`}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -159,7 +161,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         </div>
 
         {canCreate ? (
-          <Card title="New task">
+          <Card title="New task" icon={Plus} className="h-fit lg:sticky lg:top-6">
             <TaskForm
               me={profile.id}
               jobs={(jobs.data ?? []).map((j) => ({ id: j.id, label: j.title }))}

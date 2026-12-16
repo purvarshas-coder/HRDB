@@ -3,7 +3,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Badge, Card, DefinitionList, EmptyState, JobStatusBadge, PageHeader, PriorityBadge, StageBadge } from "@/components/ui";
+import { Briefcase, CalendarDays, ClipboardList, IndianRupee, Kanban, ListTodo, MapPin, Pencil, TriangleExclamationPoint, UserPlus, Users } from "lucide-react";
+import { Avatar, Badge, Callout, Card, DefinitionList, EmptyState, JobStatusBadge, PageHeader, PriorityBadge, StageBadge } from "@/components/ui";
+import { PipelineBoard, type BoardApp } from "@/components/pipeline-board";
+import { StackedBar } from "@/components/charts";
+import { groupCounts, daysBetween } from "@/lib/pipeline";
 import { StageMover } from "@/components/stage-mover";
 import { AddToPipeline } from "@/components/add-to-pipeline";
 import { SubmitButton } from "@/components/submit-button";
@@ -13,27 +17,16 @@ import {
   JOB_STATUSES,
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
-  RECORD_SOURCES,
   REASON_STAGES,
   ROLE_LABELS,
-  STAGE_LABELS,
   WORK_ARRANGEMENTS,
-  type PipelineStage,
-  type RecordSource,
 } from "@/lib/constants";
 import type { Job, Profile, Task } from "@/lib/types";
 import { setJobStatus, setJobTeam } from "../actions";
 
 export const metadata: Metadata = { title: "Vacancy" };
 
-type AppRow = {
-  id: string;
-  stage: PipelineStage;
-  stage_reason: string | null;
-  source: RecordSource;
-  applied_at: string;
-  candidate: { id: string; full_name: string; current_title: string | null; total_experience_years: number | null; location: string | null } | null;
-};
+type AppRow = BoardApp & { stage_reason: string | null };
 
 /** Deterministic checks for information the brief says must be flagged, not invented. */
 function missingDetails(job: Job) {
@@ -59,7 +52,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const [{ data: apps }, { data: tasks }, { data: members }, { data: team }, { data: canEdit }] = await Promise.all([
     supabase
       .from("applications")
-      .select("id, stage, stage_reason, source, applied_at, candidate:candidates(id, full_name, current_title, total_experience_years, location)")
+      .select("id, stage, stage_reason, stage_changed_at, source, applied_at, candidate:candidates(id, full_name, current_title, total_experience_years, location)")
       .eq("job_id", id)
       .order("applied_at", { ascending: false }),
     supabase.from("tasks").select("*").eq("job_id", id).in("status", ["open", "in_progress"]).order("due_date"),
@@ -89,17 +82,28 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const closed = applications.filter((a) => REASON_STAGES.includes(a.stage));
   const missing = missingDetails(job);
 
+  const groups = groupCounts(applications.map((a) => a.stage));
+  const facts = [
+    { icon: MapPin, label: [job.location, job.work_arrangement ? WORK_ARRANGEMENTS[job.work_arrangement] : null].filter(Boolean).join(" · ") || "Location not set" },
+    { icon: Briefcase, label: formatExperience(job.experience_min, job.experience_max) },
+    { icon: IndianRupee, label: formatSalaryRange(job) },
+    { icon: Users, label: `${job.openings} opening${job.openings === 1 ? "" : "s"}` },
+    { icon: CalendarDays, label: `Open ${daysBetween(job.created_at)} days` },
+  ];
+
   return (
     <>
-      <div className="mb-2 text-sm">
-        <Link href="/jobs" className="link">← Jobs</Link>
-      </div>
       <PageHeader
-        title={job.title}
+        back={{ href: "/jobs", label: "Jobs / Vacancies" }}
+        eyebrow={job.department ?? "Vacancy"}
+        title={<span className="flex flex-wrap items-center gap-3">{job.title} <JobStatusBadge status={job.status} /></span>}
         description={
-          <span className="flex flex-wrap items-center gap-2">
-            <JobStatusBadge status={job.status} />
-            <span>{[job.department, job.location, job.openings ? `${job.openings} opening${job.openings === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ")}</span>
+          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1.5">
+            {facts.map((f) => (
+              <span key={f.label} className="inline-flex items-center gap-1.5">
+                <f.icon className="size-3.5 text-slate-400" aria-hidden /> {f.label}
+              </span>
+            ))}
           </span>
         }
         actions={
@@ -114,66 +118,57 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                 </select>
                 <SubmitButton className="btn-secondary">Update</SubmitButton>
               </form>
-              <Link href={`/jobs/${id}/edit`} className="btn-secondary">Edit</Link>
+              <Link href={`/jobs/${id}/edit`} className="btn-primary"><Pencil className="size-4" aria-hidden /> Edit</Link>
             </>
           ) : null
         }
       />
 
       {missing.length ? (
-        <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <Callout icon={TriangleExclamationPoint}>
           <span className="font-semibold">Missing details:</span> {missing.join(", ")}. Confirm these before publishing.
-        </div>
+        </Callout>
       ) : null}
 
-      <Card title={`Pipeline (${applications.length})`} className="mb-6">
-        {applications.length === 0 ? (
-          <EmptyState title="No candidates in this pipeline yet">Add one from the Talent Database below.</EmptyState>
-        ) : (
-          <div className="-mx-4 overflow-x-auto px-4 pb-2">
-            <div className="flex gap-3">
-              {board.map((stage) => {
-                const items = applications.filter((a) => a.stage === stage);
-                return (
-                  <div key={stage} className="w-60 shrink-0 rounded-lg bg-slate-50 p-2">
-                    <div className="mb-2 flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-slate-700">{STAGE_LABELS[stage]}</span>
-                      <span className="text-xs text-slate-500 tabular-nums">{items.length}</span>
-                    </div>
-                    <ul className="space-y-2">
-                      {items.map((a) => (
-                        <li key={a.id} className="rounded-md border border-slate-200 bg-white p-2.5">
-                          {a.candidate ? (
-                            <Link href={`/candidates/${a.candidate.id}`} className="text-sm font-medium text-slate-900 hover:underline">
-                              {a.candidate.full_name}
-                            </Link>
-                          ) : null}
-                          <p className="text-xs text-slate-500">
-                            {[a.candidate?.current_title, a.candidate?.total_experience_years != null ? `${a.candidate.total_experience_years} yrs` : null].filter(Boolean).join(" · ") || "—"}
-                          </p>
-                          <p className="mb-2 text-xs text-slate-400">{RECORD_SOURCES[a.source]} · {formatDate(a.applied_at)}</p>
-                          {editable ? <StageMover applicationId={a.id} stage={a.stage} /> : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
+        {groups.map((g) => (
+          <div key={g.key} className="card px-4 py-3">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span className="size-2 rounded-sm" style={{ background: g.color }} aria-hidden />
+              {g.label}
             </div>
+            <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{g.value}</p>
           </div>
+        ))}
+      </div>
+
+      <Card
+        title="Pipeline"
+        subtitle={`${applications.length} candidate${applications.length === 1 ? "" : "s"} · ${closed.length} on hold or closed`}
+        icon={Kanban}
+        className="mb-6"
+        actions={applications.length ? <div className="hidden w-48 sm:block"><StackedBar parts={groups} /></div> : null}
+      >
+        {applications.length === 0 ? (
+          <EmptyState title="No candidates in this pipeline yet" icon={UserPlus}>Add one from the Talent Database on the right.</EmptyState>
+        ) : (
+          <PipelineBoard apps={applications.filter((a) => !REASON_STAGES.includes(a.stage))} columns={board} editable={editable} />
         )}
         {closed.length ? (
-          <div className="mt-4 border-t border-slate-100 pt-4">
-            <h3 className="mb-2 text-xs font-semibold text-slate-700 uppercase">On hold / closed</h3>
-            <ul className="space-y-2">
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <h3 className="mb-3 text-xs font-semibold tracking-wider text-slate-500 uppercase">On hold / closed</h3>
+            <ul className="grid gap-2 md:grid-cols-2">
               {closed.map((a) => (
-                <li key={a.id} className="flex flex-wrap items-start justify-between gap-3 text-sm">
-                  <div>
-                    {a.candidate ? <Link href={`/candidates/${a.candidate.id}`} className="font-medium hover:underline">{a.candidate.full_name}</Link> : null}
-                    <span className="ml-2"><StageBadge stage={a.stage} /></span>
-                    {a.stage_reason ? <p className="text-xs text-slate-500">Reason: {a.stage_reason}</p> : null}
+                <li key={a.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-100 p-3 text-sm">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Avatar name={a.candidate?.full_name} size="sm" />
+                    <div className="min-w-0">
+                      {a.candidate ? <Link href={`/candidates/${a.candidate.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{a.candidate.full_name}</Link> : null}
+                      <div className="mt-1"><StageBadge stage={a.stage} /></div>
+                      {a.stage_reason ? <p className="mt-1 text-xs text-slate-500">Reason: {a.stage_reason}</p> : null}
+                    </div>
                   </div>
-                  {editable ? <div className="w-64"><StageMover applicationId={a.id} stage={a.stage} /></div> : null}
+                  {editable ? <div className="w-full sm:w-56"><StageMover applicationId={a.id} stage={a.stage} /></div> : null}
                 </li>
               ))}
             </ul>
@@ -183,7 +178,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <Card title="Requirement">
+          <Card title="Requirement" icon={ClipboardList}>
             <DefinitionList
               items={[
                 { label: "Hiring manager", value: job.hiring_manager ?? "—" },
@@ -217,7 +212,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
 
         <div className="space-y-6">
           {isRecruiter ? (
-            <Card title="Add a candidate">
+            <Card title="Add a candidate" icon={UserPlus}>
               <AddToPipeline jobId={id} options={candidateOptions} pickLabel="Candidate from Talent Database" />
               <p className="mt-3 text-xs text-slate-500">
                 Not in the database yet? <Link href={`/candidates/new?job=${id}`} className="link">Add a candidate</Link> first.
@@ -225,7 +220,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             </Card>
           ) : null}
 
-          <Card title="Open tasks" actions={<Link href={`/tasks?job=${id}`} className="link text-sm">Add task</Link>}>
+          <Card title="Open tasks" icon={ListTodo} actions={<Link href={`/tasks?job=${id}`} className="link text-sm">Add task</Link>}>
             {(tasks ?? []).length === 0 ? (
               <p className="text-sm text-slate-500">No open tasks for this vacancy.</p>
             ) : (
@@ -241,7 +236,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
           </Card>
 
           {profile.role === "owner" ? (
-            <Card title="Team">
+            <Card title="Team" icon={Users}>
               <form action={setJobTeam.bind(null, id)} className="space-y-3">
                 <div>
                   <label htmlFor="owner_id" className="label">Vacancy owner</label>

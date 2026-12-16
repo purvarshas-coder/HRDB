@@ -1,44 +1,172 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
+@theme {
+  --color-on-accent: #ffffff;
+  --color-canvas: #f5f6fa;
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -4px rgb(15 23 42 / 0.08);
+  --shadow-lift: 0 2px 4px rgb(15 23 42 / 0.04), 0 12px 32px -8px rgb(15 23 42 / 0.16);
+  --animate-fade-up: fade-up 0.35s ease-out both;
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
 :root {
   color-scheme: light;
+  /* Chart series (categorical slots, fixed order; validated palette) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --grid-line: #e7e9ef;
+}
+
+/*
+ * Dark mode. The app uses Tailwind's slate scale and a few tinted accents
+ * throughout, so dark mode re-steps those scales instead of adding dark:
+ * variants to every element: neutrals invert, tints become deep washes and
+ * accent text becomes lighter. Solid accents (500/600) stay as they are.
+ */
+.dark {
+  color-scheme: dark;
+  --color-canvas: #080b14;
+  --color-white: #10141f;
+  --color-slate-50: #151a27;
+  --color-slate-100: #1b2232;
+  --color-slate-200: #252e42;
+  --color-slate-300: #34405a;
+  --color-slate-400: #66728c;
+  --color-slate-500: #8f9ab0;
+  --color-slate-600: #a9b3c6;
+  --color-slate-700: #c5cddc;
+  --color-slate-800: #dde3ee;
+  --color-slate-900: #eef1f7;
+  --color-slate-950: #f8fafc;
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px -4px rgb(0 0 0 / 0.4);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --grid-line: #232a3b;
+}
+.dark {
+  --color-indigo-50: color-mix(in oklab, #6366f1 16%, #10141f);
+  --color-indigo-100: color-mix(in oklab, #6366f1 24%, #10141f);
+  --color-indigo-200: color-mix(in oklab, #6366f1 38%, #10141f);
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+  --color-violet-50: color-mix(in oklab, #8b5cf6 16%, #10141f);
+  --color-violet-100: color-mix(in oklab, #8b5cf6 24%, #10141f);
+  --color-violet-200: color-mix(in oklab, #8b5cf6 38%, #10141f);
+  --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
+  --color-emerald-50: color-mix(in oklab, #10b981 14%, #10141f);
+  --color-emerald-100: color-mix(in oklab, #10b981 22%, #10141f);
+  --color-emerald-200: color-mix(in oklab, #10b981 34%, #10141f);
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-amber-50: color-mix(in oklab, #f59e0b 14%, #10141f);
+  --color-amber-100: color-mix(in oklab, #f59e0b 22%, #10141f);
+  --color-amber-200: color-mix(in oklab, #f59e0b 34%, #10141f);
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-red-50: color-mix(in oklab, #ef4444 14%, #10141f);
+  --color-red-100: color-mix(in oklab, #ef4444 22%, #10141f);
+  --color-red-200: color-mix(in oklab, #ef4444 34%, #10141f);
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-sky-50: color-mix(in oklab, #0ea5e9 14%, #10141f);
+  --color-sky-100: color-mix(in oklab, #0ea5e9 22%, #10141f);
+  --color-sky-200: color-mix(in oklab, #0ea5e9 34%, #10141f);
+  --color-sky-700: #7dd3fc;
+  --color-sky-800: #bae6fd;
 }
 
 body {
-  background: #f6f7f9;
-  color: #0f172a;
+  background-color: var(--color-canvas);
+  color: var(--color-slate-900);
+}
+
+/* Soft glow at the top of the workspace */
+.app-backdrop {
+  background:
+    radial-gradient(1200px 400px at 20% -120px, rgb(99 102 241 / 0.10), transparent 70%),
+    radial-gradient(900px 360px at 90% -160px, rgb(168 85 247 / 0.08), transparent 70%);
+}
+.dark .app-backdrop {
+  background:
+    radial-gradient(1200px 400px at 20% -120px, rgb(99 102 241 / 0.18), transparent 70%),
+    radial-gradient(900px 360px at 90% -160px, rgb(168 85 247 / 0.12), transparent 70%);
+}
+
+::selection {
+  background: rgb(99 102 241 / 0.25);
 }
 
 /* Shared form controls */
 @utility input {
-  @apply block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:bg-slate-50;
+  @apply block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 hover:border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 focus:outline-none disabled:bg-slate-50;
 }
 @utility label {
-  @apply mb-1 block text-sm font-medium text-slate-700;
+  @apply mb-1.5 block text-[13px] font-medium text-slate-700;
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-all focus-visible:ring-4 focus-visible:ring-indigo-500/25 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
 }
 @utility btn-primary {
-  @apply btn bg-indigo-600 text-white hover:bg-indigo-700;
+  @apply btn bg-linear-to-b from-indigo-500 to-indigo-600 text-on-accent shadow-[0_1px_2px_rgb(79_70_229/0.4),inset_0_1px_0_rgb(255_255_255/0.15)] hover:from-indigo-500 hover:to-indigo-700;
 }
 @utility btn-secondary {
-  @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50;
+  @apply btn border border-slate-200 bg-white text-slate-700 shadow-xs hover:border-slate-300 hover:bg-slate-50;
 }
 @utility btn-ghost {
-  @apply btn text-slate-600 hover:bg-slate-100;
+  @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900;
 }
 @utility btn-danger {
   @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50;
 }
 @utility card {
-  @apply rounded-lg border border-slate-200 bg-white shadow-xs;
+  @apply rounded-2xl border border-slate-200/80 bg-white shadow-soft;
 }
 @utility link {
   @apply font-medium text-indigo-700 hover:text-indigo-900 hover:underline;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium transition;
+}
+@utility chip-on {
+  @apply chip bg-slate-900 text-white shadow-sm;
+}
+@utility chip-off {
+  @apply chip bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900;
+}
+
+/* Thin scrollbars for boards and tables */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
