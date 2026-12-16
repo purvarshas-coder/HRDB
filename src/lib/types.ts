@@ -34,6 +34,10 @@ export type Job = {
   screening_questions: string | null;
   interview_criteria: string | null;
   status: JobStatus;
+  reference_code: string;
+  requirement_text: string | null;
+  intake_flags: IntakeFlag[];
+  intake_method: "ai" | "rules" | null;
   owner_id: string | null;
   created_at: string;
   updated_at: string;
@@ -144,4 +148,54 @@ export type Task = {
   trigger: string;
   notes: string | null;
   created_at: string;
+};
+
+export type IntakeFlag = { type: "missing" | "contradiction" | "ambiguity" | "removed" | "inferred"; field: string; message: string };
+
+export type JobPosting = {
+  id: string;
+  job_id: string;
+  channel: import("./constants").PostingChannel;
+  platform_name: string | null;
+  title: string;
+  body: string;
+  audience: string | null;
+  duration_days: number | null;
+  is_paid: boolean;
+  estimated_cost: number | null;
+  cost_currency: string;
+  cost_notes: string | null;
+  publish_method: "direct" | "manual";
+  status: import("./constants").PostingStatus;
+  approval_id: string | null;
+  external_url: string | null;
+  published_at: string | null;
+  expires_at: string | null;
+  last_error: string | null;
+  generated_by: "ai" | "template" | "manual";
+  model: string | null;
+  updated_at: string;
+};
+
+export type InboundMessage = {
+  id: string;
+  provider: "outlook" | "careers_page" | "manual";
+  external_id: string;
+  internet_message_id: string | null;
+  from_email: string | null;
+  from_name: string | null;
+  subject: string | null;
+  body_preview: string | null;
+  received_at: string;
+  has_attachments: boolean;
+  attachment_names: string[];
+  job_id: string | null;
+  job_match_reason: string | null;
+  candidate_id: string | null;
+  application_id: string | null;
+  document_ids: string[];
+  status: import("./constants").InboundStatus;
+  status_note: string | null;
+  processed_at: string | null;
+  attempts: number;
 };

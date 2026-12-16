@@ -55,7 +55,7 @@ const N = "(\\d+(?:\\.\\d+)?|" + Object.keys(NUMBER_WORDS).join("|") + ")";
 
 /** Simple pattern-based reading of a query, used when AI is off. */
 export function interpretByRules(query: string): TalentFilters {
-  let q = ` ${query.toLowerCase().replace(/[₹,]/g, " ")} `;
+  let q = ` ${query.toLowerCase().replace(/[₹,]/g, " ").replace(/[–—]/g, "-")} `;
   const f: TalentFilters = { kw: null, skill: null, location: null, min_exp: null, max_exp: null, max_ctc: null, max_notice: null };
   const take = (re: RegExp, fn: (m: RegExpMatchArray) => void) => {
     const m = q.match(re);

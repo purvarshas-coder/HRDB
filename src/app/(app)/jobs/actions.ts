@@ -41,8 +41,24 @@ export async function createJob(_prev: FormState, fd: FormData): Promise<FormSta
   const fields = jobFields(fd);
   if (!fields.title) return { error: "Job title is required." };
 
+  // From the requirement intake: keep what was typed and what was flagged.
+  const intake: Record<string, unknown> = {};
+  const requirement = text(fd, "requirement_text");
+  if (requirement) {
+    let flags: unknown = [];
+    try {
+      flags = JSON.parse(text(fd, "intake_flags") ?? "[]");
+    } catch {}
+    const method = text(fd, "intake_method");
+    Object.assign(intake, {
+      requirement_text: requirement.slice(0, 8000),
+      intake_flags: Array.isArray(flags) ? flags.slice(0, 40) : [],
+      intake_method: method === "ai" || method === "rules" ? method : null,
+    });
+  }
+
   const supabase = await createClient();
-  const { data, error } = await supabase.from("jobs").insert(fields).select("id").single();
+  const { data, error } = await supabase.from("jobs").insert({ ...fields, ...intake }).select("id").single();
   if (error) return { error: friendlyError(error.message) };
 
   revalidatePath("/jobs");

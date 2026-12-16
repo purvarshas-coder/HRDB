@@ -2,13 +2,34 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Inbox, Link2, Plug, UserSearch } from "lucide-react";
-import { Avatar, Card, EmptyState, PageHeader, StageBadge } from "@/components/ui";
+import { Globe, Inbox, Link2, Mail, MailOpen, Plug, UserSearch } from "lucide-react";
+import { Avatar, Badge, Card, EmptyState, PageHeader, Segmented, StageBadge } from "@/components/ui";
+import { outlookConfig } from "@/lib/outlook/graph";
+import { formatDateTime, olderThan } from "@/lib/format";
+import { INBOUND_STATUSES, type InboundStatus } from "@/lib/constants";
+import type { InboundMessage } from "@/lib/types";
+import { LeadStatusButton, LeadSync, LinkLead } from "./lead-controls";
 import { StageMover } from "@/components/stage-mover";
 import { daysAgoISO, formatDate } from "@/lib/format";
 import { RECORD_SOURCES, type PipelineStage, type RecordSource } from "@/lib/constants";
 
 export const metadata: Metadata = { title: "Incoming Leads" };
+// Fetching mail and reading resumes run in server actions on this page.
+export const maxDuration = 300;
+
+const INBOUND_TONE: Record<InboundStatus, "blue" | "green" | "amber" | "slate" | "red"> = {
+  new: "blue",
+  processed: "green",
+  needs_review: "amber",
+  ignored: "slate",
+  failed: "red",
+};
+const FILTERS = { all: "All", needs_review: "Needs review", processed: "Processed", ignored: "Ignored" } as const;
+
+type InboundRow = InboundMessage & {
+  job: { id: string; title: string } | null;
+  candidate: { id: string; full_name: string } | null;
+};
 
 type LeadRow = {
   id: string;
@@ -19,7 +40,9 @@ type LeadRow = {
   job: { id: string; title: string } | null;
 };
 
-export default async function LeadsPage() {
+export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
+  const sp = await searchParams;
+  const filter = (typeof sp.view === "string" && sp.view in FILTERS ? sp.view : "all") as keyof typeof FILTERS;
   const profile = await getCurrentProfile();
   const supabase = await createClient();
   const twoWeeksAgo = daysAgoISO(14);
@@ -37,8 +60,24 @@ export default async function LeadsPage() {
           .select("id, full_name, current_title, source, created_at, applications(id)")
           .gte("created_at", twoWeeksAgo)
           .order("created_at", { ascending: false }),
-    supabase.from("integrations").select("provider, display_name, status, planned_phase").order("planned_phase"),
+    supabase.from("integrations").select("provider, display_name, status, planned_phase, last_synced_at, last_error, notes").order("planned_phase"),
   ]);
+  const seesInbox = profile.role !== "viewer";
+  let inboxQuery = supabase
+    .from("inbound_messages")
+    .select("*, job:jobs(id, title), candidate:candidates(id, full_name)")
+    .order("received_at", { ascending: false })
+    .limit(50);
+  if (filter !== "all") inboxQuery = inboxQuery.eq("status", filter);
+  const [{ data: inboxRows }, { count: queued }, { data: openJobs }, { count: careersLive }] = seesInbox
+    ? await Promise.all([
+        inboxQuery,
+        supabase.from("inbound_messages").select("id", { count: "exact", head: true }).eq("status", "new").lt("attempts", 3),
+        supabase.from("jobs").select("id, title, reference_code").eq("status", "open").order("title"),
+        supabase.from("job_postings").select("id", { count: "exact", head: true }).eq("channel", "careers_page").eq("status", "published"),
+      ])
+    : [{ data: [] }, { count: 0 }, { data: [] }, { count: 0 }];
+  const inbox = (inboxRows ?? []) as unknown as InboundRow[];
 
   const rows = (leads ?? []) as unknown as LeadRow[];
   const unassigned = ((unlinked ?? []) as { id: string; full_name: string; current_title: string | null; source: RecordSource; created_at: string; applications: { id: string }[] }[]).filter(
@@ -46,35 +85,110 @@ export default async function LeadsPage() {
   );
   const canMove = profile.role === "owner" || profile.role === "recruiter";
   const intake = (integrations ?? []).filter((i) => ["linkedin", "outlook", "whatsapp", "careers_page"].includes(i.provider));
+  const outlookReady = Boolean(outlookConfig());
+  const outlook = intake.find((i) => i.provider === "outlook");
+  const stale = olderThan(outlook?.last_synced_at, 5);
+  const autoSync = canMove && ((outlookReady && outlook?.status !== "error" && stale) || (queued ?? 0) > 0);
+  const channelState = (i: { provider: string; status: string; planned_phase: number | null; last_synced_at: string | null }) => {
+    if (i.provider === "careers_page") return { tone: "on", text: `Live · ${careersLive ?? 0} open post${careersLive === 1 ? "" : "s"}` };
+    if (i.provider === "outlook") {
+      if (!outlookReady) return { tone: "off", text: "Not set up · needs M365 admin approval" };
+      if (i.status === "connected") return { tone: "on", text: i.last_synced_at ? `Connected · checked ${formatDateTime(i.last_synced_at)}` : "Connected" };
+      if (i.status === "error") return { tone: "err", text: "Error · see Settings" };
+      return { tone: "off", text: "Waiting for admin approval" };
+    }
+    if (i.provider === "linkedin") return { tone: "off", text: "Manual · applications by email or careers page" };
+    return { tone: "off", text: i.status === "not_connected" ? `Not connected · Phase ${i.planned_phase}` : i.status.replace("_", " ") };
+  };
 
   return (
     <>
       <PageHeader
         title="Incoming Leads"
         eyebrow="Hiring"
-        description="Applications waiting for a first review, and new talent-pool candidates not yet linked to a vacancy."
+        description="Applications from email and the careers page, linked to the right vacancy where possible, plus everything waiting for a first review."
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {intake.map((i) => {
-          const on = i.status === "connected";
-          const err = i.status === "error";
+          const st = channelState(i);
+          const on = st.tone === "on";
+          const err = st.tone === "err";
           return (
-            <div key={i.provider} className="card flex min-w-0 items-center gap-3 px-4 py-3">
-              <span className={`flex size-9 items-center justify-center rounded-lg ${on ? "bg-emerald-50 text-emerald-700" : err ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-500"}`}>
-                <Plug className="size-4" aria-hidden />
+            <Link key={i.provider} href={i.provider === "careers_page" ? "/careers" : "/settings#integrations"} className="card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:shadow-lift">
+              <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${on ? "bg-emerald-50 text-emerald-700" : err ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-500"}`}>
+                {i.provider === "outlook" ? <Mail className="size-4" aria-hidden /> : i.provider === "careers_page" ? <Globe className="size-4" aria-hidden /> : <Plug className="size-4" aria-hidden />}
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-slate-900">{i.display_name}</p>
-                <p className={`text-xs ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>
-                  {i.status === "not_connected" ? `Not connected · Phase ${i.planned_phase}` : i.status.replace("_", " ")}
-                </p>
+                <p className={`truncate text-xs ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>{st.text}</p>
               </div>
-            </div>
+            </Link>
           );
         })}
       </div>
-      <p className="-mt-3 mb-6 text-xs text-slate-500">Until channels are connected, leads come from manual entry and resume uploads.</p>
+
+
+      {seesInbox ? (
+        <Card
+          title="Inbox"
+          subtitle="Emails and careers-page applications, linked to a vacancy where possible"
+          icon={MailOpen}
+          className="mb-6"
+          actions={canMove ? <LeadSync auto={autoSync} outlookReady={outlookReady} /> : null}
+        >
+          <div className="mb-4">
+            <Segmented
+              label="Filter"
+              items={Object.entries(FILTERS).map(([k, l]) => ({ href: k === "all" ? "/leads" : `/leads?view=${k}`, label: l, active: filter === k }))}
+            />
+          </div>
+          {inbox.length === 0 ? (
+            <EmptyState title={filter === "all" ? "No incoming leads yet" : "Nothing here"} icon={Inbox}>
+              {filter === "all"
+                ? outlookReady
+                  ? "New emails to the recruiting mailbox and careers-page applications appear here."
+                  : "Careers-page applications appear here. Outlook emails will too, once the Microsoft 365 administrator approves access."
+                : null}
+            </EmptyState>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {inbox.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-start gap-3 py-3 text-sm">
+                  <span className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${m.provider === "outlook" ? "bg-sky-50 text-sky-700" : "bg-violet-50 text-violet-700"}`}>
+                    {m.provider === "outlook" ? <Mail className="size-4" aria-hidden /> : <Globe className="size-4" aria-hidden />}
+                    <span className="sr-only">{m.provider === "outlook" ? "Email" : "Careers page"}</span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {m.candidate ? (
+                        <Link href={`/candidates/${m.candidate.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{m.candidate.full_name}</Link>
+                      ) : (
+                        <span className="font-medium text-slate-900">{m.from_name ?? m.from_email ?? "Unknown sender"}</span>
+                      )}
+                      <Badge tone={INBOUND_TONE[m.status]}>{INBOUND_STATUSES[m.status]}</Badge>
+                      <span className="text-xs text-slate-400">{formatDateTime(m.received_at)}</span>
+                    </div>
+                    <p className="truncate text-slate-700">{m.subject ?? "(no subject)"}</p>
+                    <p className="text-xs text-slate-500">
+                      {m.job ? <>Vacancy: <Link href={`/jobs/${m.job.id}`} className="link">{m.job.title}</Link> · {m.job_match_reason}</> : m.job_match_reason ?? "Not linked to a vacancy yet"}
+                      {m.attachment_names.length ? ` · ${m.attachment_names.join(", ")}` : ""}
+                    </p>
+                    {m.status_note ? <p className="text-xs text-slate-500">{m.status_note}</p> : null}
+                  </div>
+                  {canMove ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!m.job && m.candidate && m.status !== "ignored" ? <LinkLead id={m.id} jobs={openJobs ?? []} current={null} /> : null}
+                      {m.status === "needs_review" || m.status === "new" ? <LeadStatusButton id={m.id} to="ignored" label="Ignore" /> : null}
+                      {m.status === "failed" || m.status === "ignored" ? <LeadStatusButton id={m.id} to="new" label={m.status === "failed" ? "Retry" : "Restore"} /> : null}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : null}
 
       <Card title="Awaiting review" subtitle={`${rows.length} application${rows.length === 1 ? "" : "s"} need a first look`} icon={Inbox} className="mb-6">
         {rows.length === 0 ? (

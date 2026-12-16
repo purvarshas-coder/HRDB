@@ -1,6 +1,6 @@
 # Hiring Dashboard
 
-A recruitment workspace for one business: vacancies, a searchable talent database with private resume storage, job pipelines, daily tasks, roles and an audit trail. It is being built in phases from the product brief: **Phase 1 (Foundation)** and **Phase 2 (Resume intelligence)** are in.
+A recruitment workspace for one business: vacancies, a searchable talent database with private resume storage, job pipelines, daily tasks, roles and an audit trail. It is being built in phases from the product brief: **Phase 1 (Foundation)**, **Phase 2 (Resume intelligence)** and **Phase 3 (Job & lead automation)** are in.
 
 **Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS) on **Vercel**, and **Supabase** for sign-in, the Postgres database and file storage.
 
@@ -63,6 +63,35 @@ Resumes are sent to Anthropic's API for reading and matching. Mention this in th
 ### Database update for Phase 2
 
 Run [`supabase/migrations/20261217000000_phase2_resume_intelligence.sql`](supabase/migrations/20261217000000_phase2_resume_intelligence.sql) once in the Supabase SQL Editor (or `supabase db push`). Existing resumes can be read with the **Read resume** button next to each file.
+
+## What Phase 3 adds: job and lead automation
+
+| Area | What works now |
+| --- | --- |
+| Requirement intake | **Jobs → New vacancy → Describe it**: type the requirement the way you'd say it (*"CA in Chennai, 3–5 yrs, 8–12 LPA"*). It becomes a structured draft vacancy you review and edit before saving. Missing details (salary, location, experience, work arrangement, must-haves), contradictions and anything read from context rather than stated are flagged. **Salary and experience figures are checked in code against the typed text**: a number that isn't in the requirement is removed and flagged, never invented. The original text and flags are kept on the vacancy. Without AI, simple rules pick out title, experience, salary and location. |
+| Talent pool first | The intake checks every usable stored profile before anything is advertised and shows likely fits. The vacancy's **Advertise** page starts with the full talent-pool search (Phase 2 matching) as step 1. |
+| JD and posts | **Advertise → Draft the job description and posts** writes a role summary, responsibilities, suggested screening questions and a post for the **careers page**, **LinkedIn** and **job portals** (add more portals by name). Choose tone, length, whether to show salary, and a disclosure to include word for word. Posts use only the vacancy's facts; benefits and company claims are never added, and a check flags any pay figure in a post that is not on the vacancy. Each post has an editor with a live preview, audience, duration and cost fields. Without AI, posts are filled from a plain template. |
+| Publishing rules | Enforced in the database, not only the screen: **paid** posts need an approved spend request; **free** posts can be published by the Owner, or by Recruiters once the Owner turns on *Pre-approve free job posts* in Settings; otherwise they need an approval. Changing a post's text, cost, duration or audience after approval was asked for sends it back to draft. URL, platform, time, status, expiry and errors are recorded, and every change is in the audit history. |
+| Approvals | New **Approvals** page: Owners and Approvers see the exact post, platform, audience, duration and estimated cost, and approve or decline (declining needs a reason). Approvers cannot approve their own requests. |
+| Careers page | Public, no sign-in: `/careers` lists published careers-page posts for open vacancies, `/careers/<reference>` shows the full post and an apply form (resume upload, consent, basic spam limits). Applications create or reuse the candidate (same email), link them to the vacancy, keep the resume in private storage and add a review task. Visitors only reach two narrow database functions, never the tables. |
+| LinkedIn and portals | Guided manual posting: copy buttons, step-by-step instructions, then record the live link. LinkedIn job posting through its API needs LinkedIn partner approval, so it is not automated. |
+| Incoming Leads | One inbox for **Outlook emails** and **careers-page applications**. Each lead is linked to a vacancy by its reference code (e.g. `J-7KQ3M`, shown on every vacancy and post) or an exact title match in the subject; when unclear it waits for a person to link it. Resume attachments are stored, read (Phase 2), checked for duplicates and matched; a communication record and a review task are added. Emails with no resume and no vacancy are left as *Needs review*. |
+
+### Connecting Outlook (needs the client's Microsoft 365 administrator)
+
+The app reads one recruiting mailbox through Microsoft Graph with the **Mail.Read** application permission. It never sends, moves or deletes mail.
+
+1. In the client's [Microsoft Entra admin center](https://entra.microsoft.com) → **App registrations → New registration** (single tenant). Add the redirect URI (Web) `https://<your-app>/auth/microsoft/consent`.
+2. **API permissions → Add → Microsoft Graph → Application permissions → Mail.Read**. **Certificates & secrets → New client secret.**
+3. In Vercel add `MS_GRAPH_TENANT_ID`, `MS_GRAPH_CLIENT_ID`, `MS_GRAPH_CLIENT_SECRET` (Sensitive) and `OUTLOOK_MAILBOX` (e.g. `careers@company.com`), then redeploy.
+4. The administrator approves access: **Settings & Integrations** shows an approval link to send them. They should also restrict the app to that one mailbox with [Exchange Online RBAC for Applications](https://learn.microsoft.com/exchange/permissions-exo/application-rbac).
+5. Press **Test connection** in Settings. From then on the inbox is checked whenever someone opens **Incoming Leads** (or presses *Check inbox now*), a few messages at a time. Use a dedicated recruiting mailbox: every email with a resume attachment becomes a lead.
+
+Until then Settings and Incoming Leads show Outlook as *not set up* or *waiting for admin approval*.
+
+### Database update for Phase 3
+
+Run [`supabase/migrations/20261218000000_phase3_job_lead_automation.sql`](supabase/migrations/20261218000000_phase3_job_lead_automation.sql) once (SQL Editor or `supabase db push`). Existing vacancies get a reference code. Then, as Owner, set the company name and careers intro under **Settings → Workspace and publishing**.
 
 ---
 
@@ -145,8 +174,9 @@ The Owner assigns people to a vacancy on the vacancy page (**Team** card).
 ```
 src/
   app/
-    (app)/            signed-in screens: overview, jobs, candidates, leads, tasks, settings…
-    auth/             email confirmation and sign-out
+    (app)/            signed-in screens: overview, jobs, posts, approvals, candidates, leads, tasks, settings…
+    careers/          public careers page and apply form (no sign-in)
+    auth/             email confirmation, sign-out, Microsoft admin-consent return
     documents/[id]/   opens a stored file through a signed link
     login/            sign in / create account
   components/         layout, sidebar and shared UI
@@ -164,8 +194,8 @@ Useful commands: `npm run dev`, `npm run build`, `npm run lint`, `npm run typech
 ## Next phases
 
 1. **Foundation** (done)
-2. **Resume intelligence** (this release): resume parsing, natural-language talent search, duplicate review and merge, matching with explanations.
-3. **Job and lead automation:** requirement intake (dashboard and ChatGPT), AI job descriptions and post previews, approved publishing (LinkedIn and careers page), lead capture.
+2. **Resume intelligence** (done): resume parsing, natural-language talent search, duplicate review and merge, matching with explanations.
+3. **Job and lead automation** (this release): requirement intake, AI job descriptions and post previews, approval-gated publishing, careers page, Outlook and careers lead capture. Still to come: a ChatGPT intake endpoint, and LinkedIn API posting once partner access exists.
 4. **Daily operations:** automatic tasks, follow-ups, Outlook email and calendar, WhatsApp Business, interviews and feedback.
 5. **Offers and analytics:** offer templates and approvals, joining checklists, reports and exports.
 6. **Optimisation:** advanced matching, configurable workflows, monitoring, more integrations.

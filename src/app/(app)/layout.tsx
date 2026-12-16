@@ -9,9 +9,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const profile = await getCurrentProfile();
   const supabase = await createClient();
   const count = { count: "exact" as const, head: true };
-  const [tasksDue, awaiting] = await Promise.all([
+  const [tasksDue, awaiting, approvals] = await Promise.all([
     supabase.from("tasks").select("id", count).in("status", ["open", "in_progress"]).lte("due_date", todayISO()),
     supabase.from("applications").select("id", count).in("stage", ["new", "ai_review_ready"]),
+    profile.role === "owner" || profile.role === "approver"
+      ? supabase.from("approvals").select("id", count).eq("status", "pending")
+      : Promise.resolve({ count: 0 }),
   ]);
 
   return (
@@ -19,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar
         name={profile.full_name ?? profile.email ?? "Signed in"}
         roleLabel={ROLE_LABELS[profile.role]}
-        counts={{ tasks: tasksDue.count ?? 0, leads: awaiting.count ?? 0 }}
+        counts={{ tasks: tasksDue.count ?? 0, leads: awaiting.count ?? 0, approvals: approvals.count ?? 0 }}
       />
       <CommandPalette canCreate={profile.role === "owner" || profile.role === "recruiter"} />
       <main className="app-backdrop min-h-screen lg:pl-[264px]">

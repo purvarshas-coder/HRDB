@@ -65,3 +65,15 @@ export function todayISO() {
 export function daysAgoISO(days: number) {
   return new Date(Date.now() - days * 864e5).toISOString();
 }
+
+/** A one-off amount such as a cost: ₹5,000. */
+export function formatAmount(amount: number | null | undefined, currency = "INR") {
+  if (amount === null || amount === undefined) return null;
+  const symbol = CURRENCY_SYMBOL[currency] ?? `${currency} `;
+  return `${symbol}${Number(amount).toLocaleString("en-IN")}`;
+}
+
+/** True when the timestamp is older than `minutes` (or missing). */
+export function olderThan(value: string | null | undefined, minutes: number) {
+  return !value || Date.now() - new Date(value).getTime() > minutes * 60_000;
+}
