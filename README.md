@@ -72,6 +72,8 @@ The two values are in Supabase under **Project Settings → API Keys**:
 | `NEXT_PUBLIC_SUPABASE_URL` | Project URL, like `https://abcd1234.supabase.co` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The **publishable** key (`sb_publishable_…`). Older projects can set `NEXT_PUBLIC_SUPABASE_ANON_KEY` to the legacy anon key instead. |
 
+**Open access (temporary, no login page).** Set `DEMO_AUTO_SIGNIN_EMAIL` and `DEMO_AUTO_SIGNIN_PASSWORD` (server-only, not `NEXT_PUBLIC_`) to an existing account, and every visitor is signed in as that account automatically. Access rules still apply with that account's role, but anyone with the link can see and change data, so use it only with sample data. Delete both variables and redeploy to bring the sign-in page back.
+
 Never put the **secret** / service-role key in this app: it is not needed, and every request runs with the signed-in user's permissions.
 
 ### 4. Deploy on Vercel

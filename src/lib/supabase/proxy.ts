@@ -27,12 +27,34 @@ export async function updateSession(request: NextRequest) {
 
   // Do not put code between createServerClient and getUser(): it refreshes
   // the session.
-  const {
+  let {
     data: { user },
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+
+  // Open access mode (temporary): when DEMO_AUTO_SIGNIN_EMAIL and
+  // DEMO_AUTO_SIGNIN_PASSWORD are set, visitors are signed in automatically
+  // as that account, so nobody sees a login page. Row level security still
+  // applies, with that account's role. Remove both variables to bring the
+  // normal sign-in back.
+  const demo = demoAccount();
+  if (demo) {
+    if (!user) {
+      const { data, error } = await supabase.auth.signInWithPassword(demo);
+      if (error) console.error("Open access sign-in failed:", error.message);
+      user = data.user;
+    }
+    if (user && (path === "/login" || path === "/auth/signout")) {
+      const home = request.nextUrl.clone();
+      home.pathname = "/";
+      home.search = "";
+      const redirect = NextResponse.redirect(home, 303);
+      response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+      return redirect;
+    }
+  }
 
   if (!user && !isPublic) {
     const loginUrl = request.nextUrl.clone();
@@ -42,4 +64,10 @@ export async function updateSession(request: NextRequest) {
   }
 
   return response;
+}
+
+function demoAccount() {
+  const email = process.env.DEMO_AUTO_SIGNIN_EMAIL;
+  const password = process.env.DEMO_AUTO_SIGNIN_PASSWORD;
+  return email && password ? { email, password } : null;
 }
