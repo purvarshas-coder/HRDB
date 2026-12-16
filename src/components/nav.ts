@@ -1,17 +1,50 @@
-export type NavItem = { href: string; label: string; phase?: number };
+import {
+  ChartColumn,
+  Briefcase,
+  CalendarClock,
+  SquareCheckBig,
+  Handshake,
+  Inbox,
+  LayoutDashboard,
+  MessagesSquare,
+  Repeat,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+export type NavItem = { href: string; label: string; icon: LucideIcon; phase?: number; badge?: "tasks" | "leads" };
+export type NavGroup = { label: string; items: NavItem[] };
 
 // Sections from the product brief (section 2). Items with a phase number are
 // placeholders until that phase is built.
-export const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Overview" },
-  { href: "/tasks", label: "Today's Tasks" },
-  { href: "/jobs", label: "Jobs / Vacancies" },
-  { href: "/leads", label: "Incoming Leads" },
-  { href: "/candidates", label: "Talent Database" },
-  { href: "/follow-ups", label: "Follow-ups", phase: 4 },
-  { href: "/interviews", label: "Interviews", phase: 4 },
-  { href: "/offers", label: "Offers & Joining", phase: 5 },
-  { href: "/communications", label: "Communications", phase: 4 },
-  { href: "/analytics", label: "Analytics" },
-  { href: "/settings", label: "Settings & Integrations" },
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Workspace",
+    items: [
+      { href: "/", label: "Overview", icon: LayoutDashboard },
+      { href: "/tasks", label: "Today's Tasks", icon: SquareCheckBig, badge: "tasks" },
+    ],
+  },
+  {
+    label: "Hiring",
+    items: [
+      { href: "/jobs", label: "Jobs / Vacancies", icon: Briefcase },
+      { href: "/leads", label: "Incoming Leads", icon: Inbox, badge: "leads" },
+      { href: "/candidates", label: "Talent Database", icon: Users },
+      { href: "/follow-ups", label: "Follow-ups", icon: Repeat, phase: 4 },
+      { href: "/interviews", label: "Interviews", icon: CalendarClock, phase: 4 },
+      { href: "/offers", label: "Offers & Joining", icon: Handshake, phase: 5 },
+      { href: "/communications", label: "Communications", icon: MessagesSquare, phase: 4 },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [
+      { href: "/analytics", label: "Analytics", icon: ChartColumn },
+      { href: "/settings", label: "Settings & Integrations", icon: Settings },
+    ],
+  },
 ];
+
+export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);

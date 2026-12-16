@@ -25,6 +25,17 @@ A recruitment workspace for one business: vacancies, a searchable talent databas
 
 The database already holds the tables for later phases (interviews, offers, communications, approvals, integrations), with their access rules. For example, an offer cannot be marked released before an Owner or Approver has approved it, and approvers cannot approve their own requests.
 
+### Interface
+
+- **Light, dark and system themes**, switchable from the sidebar (remembered per browser).
+- **Command palette:** press **Ctrl K** (⌘K on Mac) anywhere to search the talent pool or vacancies, jump to any page, or create a vacancy, candidate or task.
+- **Overview:** greeting with today's workload, KPI cards with 30-day trends, applications per day, sources, hiring funnel with phase-to-phase conversion, and vacancy health (pipeline spread and age per vacancy).
+- **Pipeline board:** drag candidates between stages (saved straight to the database, with the same permission checks), filter the board, hide empty stages, and see how long each candidate has been in a stage. On Hold, Rejected and Withdrawn still go through “Move…” so a reason is always recorded.
+- **Jobs and Talent Database:** card or table view, sorting, status counts, quick source filters and advanced filters.
+- **Candidate profile:** header with key facts and one-click Email, Call and WhatsApp (the WhatsApp button only opens a chat with the number; nothing is sent automatically).
+- **Analytics:** weekly volume, stage and source breakdowns, source quality, paused and closed outcomes, and a per-vacancy table.
+- Works on phones: the sidebar becomes a slide-out menu.
+
 **Not in Phase 1 (on purpose):** LinkedIn, Outlook and WhatsApp are **not connected**. The Settings page shows them as "not connected" rather than pretending. Follow-ups, Interviews, Offers & Joining and Communications are placeholder pages that say which phase brings them.
 
 ---
