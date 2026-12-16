@@ -12,8 +12,15 @@ import { formatBytes, formatDate, formatDateTime, formatMoney } from "@/lib/form
 import { CONSENT_STATUSES, RECORD_SOURCES, STAGE_LABELS, VALUE_SOURCES, type PipelineStage, type RecordSource } from "@/lib/constants";
 import type { Candidate, DocumentRow, Task } from "@/lib/types";
 import { deleteCandidate } from "../actions";
+import { SourceLabel } from "@/components/intelligence/labels";
+import { ParsePanel } from "@/components/intelligence/parse-panel";
+import { MatchDisclaimer, MatchList, type MatchRow } from "@/components/intelligence/match-list";
+import { FindMatchesButton } from "@/components/intelligence/find-matches-button";
+import { sourceOf } from "@/lib/resume/apply";
 
 export const metadata: Metadata = { title: "Candidate" };
+// AI reading and matching run in server actions on this page and can take a while.
+export const maxDuration = 300;
 
 type AppRow = {
   id: string;
@@ -42,7 +49,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
   const c = data as Candidate;
   const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
 
-  const [{ data: apps }, { data: docs }, { data: tasks }, { data: jobs }] = await Promise.all([
+  const [{ data: apps }, { data: docs }, { data: tasks }, { data: jobs }, { data: dups }, { data: matchRows }, { data: merges }] = await Promise.all([
     supabase
       .from("applications")
       .select("id, stage, stage_reason, source, applied_at, job:jobs(id, title, status), application_stage_history(id, from_stage, to_stage, reason, changed_at)")
@@ -51,7 +58,15 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
     supabase.from("documents").select("*").eq("candidate_id", id).order("created_at", { ascending: false }),
     supabase.from("tasks").select("*").eq("candidate_id", id).in("status", ["open", "in_progress"]).order("due_date"),
     isRecruiter ? supabase.from("jobs").select("id, title").in("status", ["open", "draft", "on_hold"]).order("title") : Promise.resolve({ data: [] }),
+    supabase.from("candidate_duplicates").select("id").eq("status", "open").or(`candidate_a.eq.${id},candidate_b.eq.${id}`),
+    supabase.from("candidate_job_matches").select("*, job:jobs(id, title)").eq("candidate_id", id).order("score", { ascending: false }),
+    supabase.from("candidate_merges").select("id, removed_snapshot, fields_taken, note, merged_at").eq("kept_id", id).order("merged_at", { ascending: false }),
   ]);
+  const matches = (matchRows ?? []) as MatchRow[];
+  const L = (field: keyof Candidate) => {
+    const v = c[field];
+    return v === null || v === undefined || v === "" ? null : <SourceLabel source={sourceOf(c, field, v)} />;
+  };
 
   const applications = (apps ?? []) as unknown as AppRow[];
   const documents = (docs ?? []) as DocumentRow[];
@@ -72,6 +87,12 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
       />
 
       {notice ? <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{notice}</div> : null}
+      {dups?.length ? (
+        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          This profile may be a duplicate of {dups.length === 1 ? "another record" : `${dups.length} other records`}.{" "}
+          <Link href={`/candidates/duplicates?candidate=${id}`} className="font-medium underline">Review and decide</Link>
+        </div>
+      ) : null}
       {retentionPassed ? (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           The retention date ({formatDate(c.retention_until)}) has passed. Review whether to extend with a valid reason or delete this profile.
@@ -83,10 +104,12 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
           <Card title="Profile">
             <DefinitionList
               items={[
-                { label: "Email", value: c.email ? <a className="link" href={`mailto:${c.email}`}>{c.email}</a> : "—" },
-                { label: "Phone", value: c.phone ?? "—" },
-                { label: "Total experience", value: c.total_experience_years != null ? `${c.total_experience_years} years` : "Unknown" },
-                { label: "Education", value: c.education ?? "—" },
+                { label: "Email", value: c.email ? <><a className="link" href={`mailto:${c.email}`}>{c.email}</a>{L("email")}</> : "Unknown" },
+                { label: "Phone", value: c.phone ? <>{c.phone}{L("phone")}</> : "Unknown" },
+                { label: "Location", value: c.location ? <>{c.location}{L("location")}</> : "Unknown" },
+                { label: "Current role", value: c.current_title || c.current_employer ? <>{[c.current_title, c.current_employer].filter(Boolean).join(" at ")}{L("current_title") ?? L("current_employer")}</> : "Unknown" },
+                { label: "Total experience", value: c.total_experience_years != null ? <>{c.total_experience_years} years{L("total_experience_years")}</> : "Unknown" },
+                { label: "Education", value: c.education ? <span className="whitespace-pre-line">{c.education}{L("education")}</span> : "Unknown" },
                 {
                   label: "Current CTC",
                   value: (
@@ -114,11 +137,31 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                     </>
                   ),
                 },
-                { label: "Available from", value: formatDate(c.available_from) },
-                { label: "Department / job family", value: [c.department, c.job_family].filter(Boolean).join(" / ") || "—" },
+                { label: "Available from", value: c.available_from ? <>{formatDate(c.available_from)}{L("available_from")}</> : "Unknown" },
+                { label: "Department / job family", value: c.department || c.job_family ? <>{[c.department, c.job_family].filter(Boolean).join(" / ")}{L("department") ?? L("job_family")}</> : "—" },
                 { label: "Source", value: `${RECORD_SOURCES[c.source]}${c.source_detail ? ` · ${c.source_detail}` : ""}` },
               ]}
             />
+            {c.summary ? (
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <h3 className="text-xs font-medium text-slate-500">Summary{L("summary")}</h3>
+                <p className="mt-1 text-sm text-slate-700">{c.summary}</p>
+              </div>
+            ) : null}
+            {c.work_history?.length ? (
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <h3 className="text-xs font-medium text-slate-500">Work history<SourceLabel source={c.field_sources?.work_history ?? "resume_extracted"} /></h3>
+                <ol className="mt-1.5 space-y-2">
+                  {c.work_history.map((w, i) => (
+                    <li key={i} className="text-sm">
+                      <span className="font-medium text-slate-900">{w.title ?? "Role"}</span> · {w.employer}
+                      <span className="text-xs text-slate-500"> ({w.start ?? "?"} – {w.end ?? "?"})</span>
+                      {w.description ? <p className="text-xs text-slate-600">{w.description}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
             {c.skills.length ? (
               <div className="mt-4 border-t border-slate-100 pt-4">
                 <h3 className="text-xs font-medium text-slate-500">Skills</h3>
@@ -173,6 +216,31 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
               </ul>
             )}
           </Card>
+
+          <Card title="Vacancy matches" actions={isRecruiter ? <FindMatchesButton candidateId={id} again={matches.length > 0} /> : null}>
+            {matches.length ? (
+              <div className="space-y-3">
+                <MatchList matches={matches} />
+                <MatchDisclaimer />
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">Not compared with any vacancy yet.</p>
+            )}
+          </Card>
+
+          {merges?.length ? (
+            <Card title="Merge history">
+              <ul className="space-y-2 text-sm">
+                {merges.map((m) => (
+                  <li key={m.id}>
+                    {formatDateTime(m.merged_at)}: merged in {String(m.removed_snapshot?.candidate?.full_name ?? "a record")}
+                    {m.fields_taken?.length ? ` (took ${m.fields_taken.join(", ")})` : ""}
+                    {m.note ? <span className="text-slate-500"> · {m.note}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
         </div>
 
         <div className="space-y-6">
@@ -193,6 +261,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                         </div>
                         <a href={`/documents/${d.id}?download=1`} className="btn-ghost px-2 py-1 text-xs">Download</a>
                       </div>
+                      <ParsePanel doc={d} canEdit={isRecruiter} />
                     </li>
                   ))}
                 </ul>

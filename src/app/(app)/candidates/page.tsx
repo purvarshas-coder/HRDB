@@ -6,8 +6,13 @@ import { Badge, EmptyState, PageHeader } from "@/components/ui";
 import { formatDate, formatMoney } from "@/lib/format";
 import { RECORD_SOURCES, type RecordSource } from "@/lib/constants";
 import type { Candidate } from "@/lib/types";
+import { redirect } from "next/navigation";
+import { interpretSearch } from "@/lib/ai/search";
+import { aiEnabled } from "@/lib/ai/client";
 
 export const metadata: Metadata = { title: "Talent Database" };
+// AI reading and matching run in server actions on this page and can take a while.
+export const maxDuration = 300;
 
 function param(v: string | string[] | undefined) {
   return typeof v === "string" ? v.trim() : "";
@@ -15,6 +20,20 @@ function param(v: string | string[] | undefined) {
 
 export default async function CandidatesPage({ searchParams }: PageProps<"/candidates">) {
   const sp = await searchParams;
+  const ask = param(sp.ask);
+  if (ask) {
+    // Natural-language search: turn the request into ordinary filters the recruiter can see and adjust.
+    const { filters, method, error: aiError } = await interpretSearch(ask.slice(0, 500));
+    const next = new URLSearchParams({ asked: ask.slice(0, 500), via: method });
+    for (const [k, v] of Object.entries(filters)) if (v !== null && v !== "") next.set(k, String(v));
+    if (aiError) next.set("ai_error", aiError.slice(0, 200));
+    redirect(`/candidates?${next.toString()}`);
+  }
+  const asked = param(sp.asked);
+  const via = param(sp.via);
+  const aiError = param(sp.ai_error);
+  const kw = param(sp.kw);
+  const maxNotice = param(sp.max_notice);
   const q = param(sp.q);
   const skill = param(sp.skill);
   const location = param(sp.location);
@@ -36,7 +55,9 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/candi
     const s = clean(q);
     query = query.or(`full_name.ilike.%${s}%,email.ilike.%${s}%,current_title.ilike.%${s}%,current_employer.ilike.%${s}%,phone.ilike.%${s}%`);
   }
-  if (skill) query = query.contains("skills", [skill]);
+  if (kw) query = query.textSearch("search_vector", kw, { type: "websearch", config: "english" });
+  if (skill) query = query.textSearch("search_vector", skill, { type: "plain", config: "english" });
+  if (maxNotice && Number.isFinite(Number(maxNotice))) query = query.lte("notice_period_days", Number(maxNotice));
   if (location) query = query.ilike("location", `%${clean(location)}%`);
   if (source && source in RECORD_SOURCES) query = query.eq("source", source);
   if (minExp && Number.isFinite(Number(minExp))) query = query.gte("total_experience_years", Number(minExp));
@@ -45,15 +66,64 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/candi
 
   const { data, count, error } = await query;
   const candidates = (data ?? []) as (Candidate & { applications: { id: string }[] })[];
-  const filtered = Boolean(q || skill || location || source || minExp || maxExp || maxCtc);
+  const filtered = Boolean(q || kw || skill || location || source || minExp || maxExp || maxCtc || maxNotice);
+  const canSeeDuplicates = profile.role !== "viewer";
+  const { count: openDuplicates } = canSeeDuplicates
+    ? await supabase.from("candidate_duplicates").select("id", { count: "exact", head: true }).eq("status", "open")
+    : { count: 0 };
 
   return (
     <>
       <PageHeader
         title="Talent Database"
         description="Every candidate and resume in one searchable pool, for this vacancy and future ones."
-        actions={profile.role === "owner" || profile.role === "recruiter" ? <Link href="/candidates/new" className="btn-primary">Add candidate</Link> : null}
+        actions={
+          <>
+            {canSeeDuplicates ? (
+              <Link href="/candidates/duplicates" className="btn-secondary">
+                Possible duplicates{openDuplicates ? ` (${openDuplicates})` : ""}
+              </Link>
+            ) : null}
+            {profile.role === "owner" || profile.role === "recruiter" ? <Link href="/candidates/new" className="btn-primary">Add candidate</Link> : null}
+          </>
+        }
       />
+
+      <form action="/candidates" className="card mb-4 flex flex-wrap items-end gap-3 p-4">
+        <div className="min-w-64 flex-1">
+          <label htmlFor="ask" className="label">Ask the talent pool</label>
+          <input
+            id="ask"
+            name="ask"
+            defaultValue={asked}
+            className="input"
+            placeholder="e.g. Finance candidates in Chennai with around 4 years of experience and expected CTC below 8 LPA"
+          />
+        </div>
+        <button type="submit" className="btn-primary">Search</button>
+        <p className="w-full text-xs text-slate-500">
+          {aiEnabled() ? "Your words are turned into the filters below, which you can adjust." : "AI is off: the request is read with simple patterns (place, years, CTC, notice) and the remaining words are searched as keywords."}
+        </p>
+      </form>
+
+      {asked ? (
+        <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          <p>
+            <span className="font-medium">&ldquo;{asked}&rdquo;</span> read {via === "ai" ? "by AI" : "with simple patterns"} as:{" "}
+            {[
+              kw && `keywords ${kw}`,
+              skill && `skill ${skill}`,
+              location && `location ${location}`,
+              (minExp || maxExp) && `${minExp || 0}–${maxExp || "any"} years`,
+              maxCtc && `expected CTC up to ${maxCtc} LPA`,
+              maxNotice && `notice up to ${maxNotice} days`,
+            ].filter(Boolean).join(" · ") || "no filters"}
+            . Adjust the filters below if this is not what you meant.
+          </p>
+          {aiError ? <p className="mt-1 text-xs text-amber-800">AI search failed ({aiError}); used simple patterns instead.</p> : null}
+          <p className="mt-1 text-xs text-sky-800">Candidates with unknown CTC or notice period are left out by those filters; clear them to include everyone.</p>
+        </div>
+      ) : null}
 
       <form action="/candidates" className="card mb-4 grid grid-cols-2 gap-3 p-4 md:grid-cols-4 xl:grid-cols-8">
         <div className="col-span-2">
@@ -63,6 +133,14 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/candi
         <div>
           <label htmlFor="skill" className="label">Skill</label>
           <input id="skill" name="skill" defaultValue={skill} className="input" placeholder="e.g. GST" />
+        </div>
+        <div className="col-span-2">
+          <label htmlFor="kw" className="label">Keywords (profile and resume)</label>
+          <input id="kw" name="kw" defaultValue={kw} className="input" placeholder='e.g. finance or accounts' />
+        </div>
+        <div>
+          <label htmlFor="max_notice" className="label">Max notice (days)</label>
+          <input id="max_notice" name="max_notice" type="number" min={0} defaultValue={maxNotice} className="input" />
         </div>
         <div>
           <label htmlFor="location" className="label">Location</label>
@@ -145,7 +223,6 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/candi
           </table>
         </div>
       )}
-      <p className="mt-3 text-xs text-slate-500">Natural-language search and AI matching arrive in Phase 2.</p>
     </>
   );
 }

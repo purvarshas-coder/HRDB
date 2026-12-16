@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ACCEPTED_UPLOAD_TYPES } from "@/lib/constants";
 import { uploadCandidateDocument } from "@/lib/upload";
+import { parseDocument } from "@/app/(app)/candidates/intelligence-actions";
 
 export function ResumeUpload({ candidateId }: { candidateId: string }) {
   const router = useRouter();
@@ -11,6 +12,7 @@ export function ResumeUpload({ candidateId }: { candidateId: string }) {
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ error?: string; ok?: string }>();
   const [kind, setKind] = useState("resume");
+  const [step, setStep] = useState<string>();
 
   function upload() {
     const file = inputRef.current?.files?.[0];
@@ -20,13 +22,28 @@ export function ResumeUpload({ candidateId }: { candidateId: string }) {
     }
     startTransition(async () => {
       setMessage(undefined);
+      setStep("Uploading…");
       const res = await uploadCandidateDocument(candidateId, file, { kind });
-      if (res.error) setMessage({ error: res.error });
-      else {
-        setMessage({ ok: `${file.name} uploaded.` });
-        if (inputRef.current) inputRef.current.value = "";
-        router.refresh();
+      if (res.error || !res.id) {
+        setMessage({ error: res.error ?? "Upload failed." });
+        setStep(undefined);
+        return;
       }
+      if (inputRef.current) inputRef.current.value = "";
+      if (kind === "resume") {
+        setStep("Reading resume…");
+        router.refresh();
+        const parsed = await parseDocument(res.id).catch((e: Error) => ({ error: e.message, note: undefined }));
+        setMessage(
+          parsed.error
+            ? { error: `${file.name} uploaded, but it could not be read: ${parsed.error}` }
+            : { ok: `${file.name} uploaded and read.${parsed.note ? ` ${parsed.note}` : ""}` },
+        );
+      } else {
+        setMessage({ ok: `${file.name} uploaded.` });
+      }
+      setStep(undefined);
+      router.refresh();
     });
   }
 
@@ -48,10 +65,10 @@ export function ResumeUpload({ candidateId }: { candidateId: string }) {
           className="input min-w-0 flex-1 file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:text-sm"
         />
         <button type="button" onClick={upload} className="btn-secondary" disabled={pending}>
-          {pending ? "Uploading…" : "Upload"}
+          {pending ? step ?? "Uploading…" : "Upload"}
         </button>
       </div>
-      <p className="text-xs text-slate-500">Max 10 MB. A new file of the same type becomes the next version; earlier versions are kept.</p>
+      <p className="text-xs text-slate-500">Max 10 MB. A new file of the same type becomes the next version; earlier versions are kept. Resumes are read automatically to fill empty profile fields.</p>
       {message?.error ? <p className="text-sm text-red-600">{message.error}</p> : null}
       {message?.ok ? <p className="text-sm text-emerald-700">{message.ok}</p> : null}
     </div>

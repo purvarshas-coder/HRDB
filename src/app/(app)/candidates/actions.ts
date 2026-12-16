@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth";
 import { friendlyError, int, list, number, text, type FormState } from "@/lib/forms";
 import { DOCUMENT_BUCKET, MAX_UPLOAD_BYTES, RECORD_SOURCES } from "@/lib/constants";
+import { markEntered } from "@/lib/resume/apply";
 
 function candidateFields(fd: FormData) {
   const consent = text(fd, "consent_status") ?? "unknown";
@@ -64,8 +65,13 @@ export async function createCandidate(fd: FormData): Promise<CreateCandidateResu
     return { duplicates };
   }
 
-  const { data, error } = await supabase.from("candidates").insert(fields).select("id").single();
+  const { data, error } = await supabase
+    .from("candidates")
+    .insert({ ...fields, field_sources: markEntered(null, fields) })
+    .select("id")
+    .single();
   if (error) return { error: friendlyError(error.message) };
+  await supabase.rpc("detect_candidate_duplicates", { p_candidate: data.id });
 
   const jobId = text(fd, "job_id");
   if (jobId) {
@@ -86,13 +92,15 @@ export async function updateCandidate(id: string, _prev: FormState, fd: FormData
   if (!fields.full_name) return { error: "Full name is required." };
 
   const supabase = await createClient();
-  const { data: existing } = await supabase.from("candidates").select("consent_status").eq("id", id).maybeSingle();
+  const { data: existing } = await supabase.from("candidates").select("*").eq("id", id).maybeSingle();
   const update: Record<string, unknown> = { ...fields };
+  if (existing) update.field_sources = markEntered(existing, fields, existing.field_sources ?? {});
   if (existing && existing.consent_status !== fields.consent_status) update.consent_recorded_at = new Date().toISOString();
 
   const { data, error } = await supabase.from("candidates").update(update).eq("id", id).select("id");
   if (error) return { error: friendlyError(error.message) };
   if (!data?.length) return { error: "You do not have permission to edit this candidate." };
+  await supabase.rpc("detect_candidate_duplicates", { p_candidate: id });
 
   revalidatePath("/candidates");
   revalidatePath(`/candidates/${id}`);
@@ -118,14 +126,14 @@ export async function recordDocument(input: {
   sizeBytes: number;
   kind?: string;
   source?: string;
-}): Promise<{ error?: string }> {
+}): Promise<{ error?: string; id?: string }> {
   await requireRole("owner", "recruiter");
   if (!input.storagePath.startsWith(`${input.candidateId}/`)) return { error: "Invalid file path." };
   if (input.sizeBytes > MAX_UPLOAD_BYTES) return { error: "File is larger than 10 MB." };
   const source = input.source && input.source in RECORD_SOURCES ? input.source : "manual";
 
   const supabase = await createClient();
-  const { error } = await supabase.from("documents").insert({
+  const { data: doc, error } = await supabase.from("documents").insert({
     candidate_id: input.candidateId,
     storage_path: input.storagePath,
     file_name: input.fileName.slice(0, 255),
@@ -133,12 +141,12 @@ export async function recordDocument(input: {
     size_bytes: input.sizeBytes,
     kind: input.kind ?? "resume",
     source,
-  });
+  }).select("id").single();
   if (error) {
     // Do not leave an orphaned file behind.
     await supabase.storage.from(DOCUMENT_BUCKET).remove([input.storagePath]);
     return { error: friendlyError(error.message) };
   }
   revalidatePath(`/candidates/${input.candidateId}`);
-  return {};
+  return { id: doc.id };
 }

@@ -10,6 +10,7 @@ import type { FormState } from "@/lib/forms";
 import type { Candidate } from "@/lib/types";
 import { uploadCandidateDocument } from "@/lib/upload";
 import { createCandidate } from "./actions";
+import { parseDocument } from "./intelligence-actions";
 
 type UpdateAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
@@ -192,6 +193,12 @@ export function NewCandidateForm({ jobs, defaultJobId }: { jobs: { id: string; t
       setStatus("Uploading resume…");
       const up = await uploadCandidateDocument(result.id, file, { source: String(fd.get("source") ?? "manual") });
       if (up.error) note = `Candidate saved, but the resume was not stored: ${up.error}`;
+      else if (up.id) {
+        setStatus("Reading resume…");
+        const parsed = await parseDocument(up.id).catch((e: Error) => ({ error: e.message, note: undefined }));
+        if (parsed.error) note = `Candidate saved; the resume could not be read: ${parsed.error}`;
+        else if (parsed.note) note = parsed.note;
+      }
     }
     router.push(`/candidates/${result.id}${note ? `?notice=${encodeURIComponent(note)}` : ""}`);
   }

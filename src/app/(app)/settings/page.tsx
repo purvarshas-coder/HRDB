@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AI_MODEL, aiEnabled } from "@/lib/ai/client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
 import { Badge, Card, PageHeader } from "@/components/ui";
@@ -99,6 +100,18 @@ export default async function SettingsPage() {
           Nothing is connected yet. Each channel is added in its build phase through official APIs or approved partners; until then, enter leads manually.
         </p>
         <ul className="divide-y divide-slate-100">
+          <li className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+            <span className="font-medium text-slate-900">Claude AI (resume reading, search, matching)</span>
+            <span className="flex items-center gap-2">
+              <span className="text-xs text-slate-500">Phase 2 · {AI_MODEL}</span>
+              <Badge tone={aiEnabled() ? "green" : "amber"}>{aiEnabled() ? "connected" : "needs API key"}</Badge>
+            </span>
+            {!aiEnabled() ? (
+              <p className="w-full text-xs text-slate-500">
+                Set ANTHROPIC_API_KEY in the hosting environment to turn on AI. Until then, resumes are read for text and contact details only, and search and matching use simple rules.
+              </p>
+            ) : null}
+          </li>
           {(integrations ?? []).map((i) => (
             <li key={i.provider} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
               <span className="font-medium text-slate-900">{i.display_name}</span>
