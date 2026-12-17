@@ -9,11 +9,12 @@ import {
   MessagesSquare,
   Repeat,
   Settings,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
 
-export type NavItem = { href: string; label: string; icon: LucideIcon; phase?: number; badge?: "tasks" | "leads" };
+export type NavItem = { href: string; label: string; icon: LucideIcon; phase?: number; badge?: "tasks" | "leads" | "approvals" };
 export type NavGroup = { label: string; items: NavItem[] };
 
 // Sections from the product brief (section 2). Items with a phase number are
@@ -24,6 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/tasks", label: "Today's Tasks", icon: SquareCheckBig, badge: "tasks" },
+      { href: "/approvals", label: "Approvals", icon: ShieldCheck, badge: "approvals" },
     ],
   },
   {

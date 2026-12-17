@@ -31,3 +31,23 @@ export async function updateMyName(_prev: FormState, fd: FormData): Promise<Form
   revalidatePath("/", "layout");
   return { ok: "Saved." };
 }
+
+export async function updateWorkspaceSettings(_prev: FormState, fd: FormData): Promise<FormState> {
+  const profile = await requireRole("owner");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("app_settings")
+    .update({
+      company_name: text(fd, "company_name")?.slice(0, 120) ?? null,
+      careers_intro: text(fd, "careers_intro")?.slice(0, 600) ?? null,
+      free_posts_preapproved: fd.get("free_posts_preapproved") === "on",
+      updated_by: profile.id,
+    })
+    .eq("singleton", true)
+    .select("id");
+  if (error) return { error: friendlyError(error.message) };
+  if (!data?.length) return { error: "Only the Owner can change these settings." };
+  revalidatePath("/settings");
+  revalidatePath("/careers");
+  return { ok: "Saved." };
+}

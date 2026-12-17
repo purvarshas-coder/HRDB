@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "./env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// The careers page and its apply form are public, for job seekers.
+const PUBLIC_PATHS = ["/login", "/auth", "/careers"];
 
 // Refreshes the Supabase session cookie on every request and sends signed-out
 // visitors to the login page.
@@ -40,7 +41,8 @@ export async function updateSession(request: NextRequest) {
   // applies, with that account's role. Remove both variables to bring the
   // normal sign-in back.
   const demo = demoAccount();
-  if (demo) {
+  // Job seekers on the careers page are never signed in to the workspace.
+  if (demo && !path.startsWith("/careers")) {
     if (!user) {
       const { data, error } = await supabase.auth.signInWithPassword(demo);
       if (error) console.error("Open access sign-in failed:", error.message);

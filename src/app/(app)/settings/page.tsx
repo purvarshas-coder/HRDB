@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import { AI_MODEL, aiEnabled } from "@/lib/ai/client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { History, KeyRound, Plug, UserCog, Users } from "lucide-react";
-import { Badge, Card, PageHeader } from "@/components/ui";
+import { Building2, History, KeyRound, Mail, Plug, UserCog, Users } from "lucide-react";
+import { Badge, Callout, Card, PageHeader } from "@/components/ui";
+import { adminConsentUrl, outlookSetupState } from "@/lib/outlook/graph";
+import { siteOrigin } from "@/lib/site";
+import { WorkspaceForm } from "./workspace-form";
+import { OutlookTestButton } from "./outlook-test";
 import { formatDateTime } from "@/lib/format";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 import { MemberRow, MyNameForm } from "./member-row";
@@ -22,13 +26,14 @@ function describeChange(entity: string, action: string, changes: Record<string, 
   return `changed ${keys.slice(0, 4).join(", ")}${keys.length > 4 ? "…" : ""}`;
 }
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
+  const sp = await searchParams;
   const profile = await getCurrentProfile();
   const supabase = await createClient();
   const isOwner = profile.role === "owner";
   const seesAudit = profile.role === "owner" || profile.role === "approver";
 
-  const [{ data: members }, { data: integrations }, { data: audit }] = await Promise.all([
+  const [{ data: members }, { data: integrations }, { data: audit }, { data: settings }] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email, role, is_active").order("created_at"),
     supabase.from("integrations").select("*").order("planned_phase"),
     seesAudit
@@ -38,7 +43,14 @@ export default async function SettingsPage() {
           .order("created_at", { ascending: false })
           .limit(50)
       : Promise.resolve({ data: [] }),
+    supabase.from("app_settings").select("company_name, careers_intro, free_posts_preapproved").maybeSingle(),
   ]);
+  const origin = await siteOrigin();
+  const ms = outlookSetupState();
+  const consentRedirect = `${origin}/auth/microsoft/consent`;
+  const consentUrl = adminConsentUrl(consentRedirect);
+  const outlookRow = (integrations ?? []).find((i) => i.provider === "outlook");
+  const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
 
   type AuditRow = { id: number; action: string; entity_type: string; entity_id: string | null; changes: Record<string, unknown> | null; created_at: string; actor: { full_name: string | null; email: string | null } | null };
 
@@ -63,6 +75,19 @@ export default async function SettingsPage() {
           </ul>
         </Card>
       </div>
+
+      {isOwner ? (
+        <Card title="Workspace and publishing" icon={Building2} className="mt-6">
+          <WorkspaceForm
+            companyName={settings?.company_name ?? ""}
+            intro={settings?.careers_intro ?? ""}
+            freePreapproved={Boolean(settings?.free_posts_preapproved)}
+          />
+          <p className="mt-3 text-xs text-slate-500">
+            Public careers page: <a href={`${origin}/careers`} target="_blank" rel="noreferrer" className="link">{origin}/careers</a>
+          </p>
+        </Card>
+      ) : null}
 
       <Card title="Team" icon={Users} className="mt-6">
         {isOwner ? (
@@ -96,9 +121,53 @@ export default async function SettingsPage() {
         )}
       </Card>
 
+      {sp.outlook === "approved" ? (
+        <div className="mt-6"><Callout tone="indigo" icon={Mail}>The Microsoft 365 administrator approved access. Use “Test connection” below to confirm the mailbox can be read.</Callout></div>
+      ) : sp.outlook === "declined" ? (
+        <div className="mt-6"><Callout tone="red" icon={Mail}>Microsoft 365 access was not approved{typeof sp.reason === "string" ? `: ${sp.reason}` : "."}</Callout></div>
+      ) : null}
+
+      <Card title="Outlook / Microsoft 365 email intake" icon={Mail} className="mt-6" actions={<Badge tone={outlookRow?.status === "connected" ? "green" : outlookRow?.status === "error" ? "red" : "slate"}>{String(outlookRow?.status ?? "not_connected").replace("_", " ")}</Badge>}>
+        <div id="integrations" className="space-y-3 text-sm text-slate-700">
+          <p>
+            Emails to the recruiting mailbox, with their resume attachments, come into Incoming Leads and are linked to the right vacancy by its reference code or title.
+            The app only <span className="font-medium">reads</span> mail; it never sends, moves or deletes anything.
+          </p>
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li className={ms.tenant && ms.client && ms.secret ? "text-slate-500 line-through" : ""}>
+              Register an app in Microsoft Entra ID (Azure) with the <span className="font-medium">Mail.Read</span> application permission, and add the redirect URI <code className="rounded bg-slate-100 px-1 text-xs">{consentRedirect}</code>.
+            </li>
+            <li className={ms.tenant && ms.client && ms.secret && ms.mailbox ? "text-slate-500 line-through" : ""}>
+              Add MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID, MS_GRAPH_CLIENT_SECRET and OUTLOOK_MAILBOX to the hosting environment (Vercel), then redeploy.
+              <span className="mt-1 flex flex-wrap gap-1.5">
+                <Badge tone={ms.tenant ? "green" : "slate"}>Tenant {ms.tenant ? "set" : "missing"}</Badge>
+                <Badge tone={ms.client ? "green" : "slate"}>App ID {ms.client ? "set" : "missing"}</Badge>
+                <Badge tone={ms.secret ? "green" : "slate"}>Secret {ms.secret ? "set" : "missing"}</Badge>
+                <Badge tone={ms.mailbox ? "green" : "slate"}>Mailbox {ms.mailbox ?? "missing"}</Badge>
+              </span>
+            </li>
+            <li>
+              The client&apos;s Microsoft 365 administrator approves access{" "}
+              {consentUrl ? (
+                <>
+                  with <a href={consentUrl} className="link" target="_blank" rel="noreferrer">this approval link</a> (send it to them),
+                </>
+              ) : (
+                "(the approval link appears once the app ID is set),"
+              )}{" "}
+              and limits the app to the recruiting mailbox only with Exchange Online RBAC for Applications.
+            </li>
+            <li>Test the connection. After that, the inbox is checked whenever someone opens Incoming Leads.</li>
+          </ol>
+          {outlookRow?.last_error ? <p className="text-red-600">{outlookRow.last_error}</p> : null}
+          {outlookRow?.last_synced_at ? <p className="text-xs text-slate-500">Last checked {formatDateTime(outlookRow.last_synced_at)}</p> : null}
+          {isRecruiter && ms.tenant && ms.client && ms.secret && ms.mailbox ? <OutlookTestButton /> : null}
+        </div>
+      </Card>
+
       <Card title="Integrations" icon={Plug} className="mt-6">
         <p className="mb-3 text-sm text-slate-600">
-          Nothing is connected yet. Each channel is added in its build phase through official APIs or approved partners; until then, enter leads manually.
+          Channels connect only through official APIs, approved partners or permitted manual steps. Where there is no connection, the dashboard prepares the content and guides the manual step.
         </p>
         <ul className="divide-y divide-slate-100">
           <li className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
@@ -120,6 +189,7 @@ export default async function SettingsPage() {
                 {i.planned_phase ? <span className="text-xs text-slate-500">Phase {i.planned_phase}</span> : null}
                 <Badge tone={STATUS_TONE[i.status as keyof typeof STATUS_TONE]}>{String(i.status).replace("_", " ")}</Badge>
               </span>
+              {i.notes ? <p className="w-full text-xs text-slate-500">{i.notes}</p> : null}
               {i.last_error ? <p className="w-full text-xs text-red-600">{i.last_error}</p> : null}
             </li>
           ))}

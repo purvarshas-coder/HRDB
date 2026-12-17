@@ -96,3 +96,29 @@ export const DOCUMENT_BUCKET = "candidate-documents";
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const ACCEPTED_UPLOAD_TYPES =
   ".pdf,.doc,.docx,.rtf,.txt,.png,.jpg,.jpeg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+export const POSTING_CHANNELS = {
+  careers_page: "Company careers page",
+  linkedin: "LinkedIn",
+  job_portal: "Job portal",
+} as const;
+export type PostingChannel = keyof typeof POSTING_CHANNELS;
+
+export const POSTING_STATUSES = {
+  draft: "Draft",
+  pending_approval: "Waiting for approval",
+  approved: "Approved",
+  published: "Published",
+  unpublished: "Taken down",
+  failed: "Failed",
+} as const;
+export type PostingStatus = keyof typeof POSTING_STATUSES;
+
+export const INBOUND_STATUSES = {
+  new: "New",
+  processed: "Processed",
+  needs_review: "Needs review",
+  ignored: "Ignored",
+  failed: "Failed",
+} as const;
+export type InboundStatus = keyof typeof INBOUND_STATUSES;

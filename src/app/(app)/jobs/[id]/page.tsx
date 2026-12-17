@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Sparkles, Briefcase, CalendarDays, ClipboardList, IndianRupee, Kanban, ListTodo, MapPin, Pencil, TriangleExclamationPoint, UserPlus, Users } from "lucide-react";
+import { Megaphone, Sparkles, Briefcase, CalendarDays, ClipboardList, IndianRupee, Kanban, ListTodo, MapPin, Pencil, TriangleExclamationPoint, UserPlus, Users } from "lucide-react";
 import { Avatar, Badge, Callout, Card, DefinitionList, EmptyState, JobStatusBadge, PageHeader, PriorityBadge, StageBadge } from "@/components/ui";
 import { PipelineBoard, type BoardApp } from "@/components/pipeline-board";
 import { StackedBar } from "@/components/charts";
@@ -14,12 +14,14 @@ import { SubmitButton } from "@/components/submit-button";
 import { MatchDisclaimer, MatchList, type MatchRow } from "@/components/intelligence/match-list";
 import { FindMatchesButton } from "@/components/intelligence/find-matches-button";
 import { aiEnabled } from "@/lib/ai/client";
+import { PostingStatusBadge } from "@/components/posts/publish-panel";
 import { formatDate, formatExperience, formatSalaryRange } from "@/lib/format";
 import {
   EMPLOYMENT_TYPES,
   JOB_STATUSES,
   JOB_STATUS_LABELS,
   PIPELINE_STAGES,
+  POSTING_CHANNELS,
   REASON_STAGES,
   ROLE_LABELS,
   WORK_ARRANGEMENTS,
@@ -96,6 +98,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     .limit(25);
   const inPipelineIds = new Set(applications.map((a) => a.candidate?.id).filter((x): x is string => Boolean(x)));
   const suggestions = ((matchRows ?? []) as MatchRow[]).filter((m) => !inPipelineIds.has(m.candidate_id));
+  const { data: postRows } = await supabase.from("job_postings").select("id, channel, platform_name, status, external_url").eq("job_id", id);
+  const posts = postRows ?? [];
   const groups = groupCounts(applications.map((a) => a.stage));
   const facts = [
     { icon: MapPin, label: [job.location, job.work_arrangement ? WORK_ARRANGEMENTS[job.work_arrangement] : null].filter(Boolean).join(" · ") || "Location not set" },
@@ -109,7 +113,7 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     <>
       <PageHeader
         back={{ href: "/jobs", label: "Jobs / Vacancies" }}
-        eyebrow={job.department ?? "Vacancy"}
+        eyebrow={`${job.department ?? "Vacancy"} · ${job.reference_code}`}
         title={<span className="flex flex-wrap items-center gap-3">{job.title} <JobStatusBadge status={job.status} /></span>}
         description={
           <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1.5">
@@ -132,15 +136,18 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                 </select>
                 <SubmitButton className="btn-secondary">Update</SubmitButton>
               </form>
-              <Link href={`/jobs/${id}/edit`} className="btn-primary"><Pencil className="size-4" aria-hidden /> Edit</Link>
+              <Link href={`/jobs/${id}/edit`} className="btn-secondary"><Pencil className="size-4" aria-hidden /> Edit</Link>
+              <Link href={`/jobs/${id}/posts`} className="btn-primary"><Megaphone className="size-4" aria-hidden /> Advertise</Link>
             </>
-          ) : null
+          ) : (
+            <Link href={`/jobs/${id}/posts`} className="btn-secondary"><Megaphone className="size-4" aria-hidden /> Job posts</Link>
+          )
         }
       />
 
       {missing.length ? (
         <Callout icon={TriangleExclamationPoint}>
-          <span className="font-semibold">Missing details:</span> {missing.join(", ")}. Confirm these before publishing.
+          <span className="font-semibold">Missing details:</span> {missing.join(", ")}. Confirm these before publishing; posts leave them out rather than guess.
         </Callout>
       ) : null}
 
@@ -240,6 +247,19 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                   <p className="mt-1 text-sm whitespace-pre-line text-slate-900">{value}</p>
                 </div>
               ))}
+            {job.requirement_text ? (
+              <details className="mt-4 border-t border-slate-100 pt-4 text-sm">
+                <summary className="cursor-pointer text-xs font-medium text-slate-500">
+                  Original requirement{job.intake_method ? ` (structured by ${job.intake_method === "ai" ? "AI" : "rules"})` : ""}
+                </summary>
+                <p className="mt-2 rounded-lg bg-slate-50 p-3 whitespace-pre-line text-slate-700">{job.requirement_text}</p>
+                {job.intake_flags?.length ? (
+                  <ul className="mt-2 space-y-1 text-xs text-slate-600">
+                    {job.intake_flags.map((f, i) => <li key={i}>• {f.message}</li>)}
+                  </ul>
+                ) : null}
+              </details>
+            ) : null}
           </Card>
         </div>
 
@@ -252,6 +272,23 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               </p>
             </Card>
           ) : null}
+
+          <Card title="Job posts" icon={Megaphone} actions={<Link href={`/jobs/${id}/posts`} className="link text-sm">{posts.length ? "Manage" : "Create"}</Link>}>
+            {posts.length === 0 ? (
+              <p className="text-sm text-slate-500">No posts yet. Draft the job description and platform posts from “Advertise”.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {posts.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2">
+                    <Link href={`/jobs/${id}/posts?p=${p.id}`} className="text-slate-700 hover:text-indigo-700">
+                      {p.channel === "job_portal" ? p.platform_name ?? "Job portal" : POSTING_CHANNELS[p.channel as keyof typeof POSTING_CHANNELS]}
+                    </Link>
+                    <PostingStatusBadge status={p.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
 
           <Card title="Open tasks" icon={ListTodo} actions={<Link href={`/tasks?job=${id}`} className="link text-sm">Add task</Link>}>
             {(tasks ?? []).length === 0 ? (

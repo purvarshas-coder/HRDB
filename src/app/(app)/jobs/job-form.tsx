@@ -20,12 +20,13 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-export function JobForm({ action, job, submitLabel }: { action: Action; job?: Job; submitLabel: string }) {
+export function JobForm({ action, job, submitLabel, children }: { action: Action; job?: Partial<Job>; submitLabel: string; children?: React.ReactNode }) {
   const [state, formAction] = useActionState(action, undefined);
   const v = (k: keyof Job) => (job?.[k] ?? "") as string | number;
 
   return (
     <form action={formAction} className="space-y-5">
+      {children}
       <Section title="Role" description="Only enter facts you have. Leave a field empty rather than guessing.">
         <Field label="Job title *" htmlFor="title" className="sm:col-span-2">
           <input id="title" name="title" className="input" required defaultValue={v("title")} placeholder="e.g. Chartered Accountant" />
@@ -101,7 +102,7 @@ export function JobForm({ action, job, submitLabel }: { action: Action; job?: Jo
         </div>
       </Section>
 
-      <Section title="Description and requirements" description="AI drafting of the job description arrives in Phase 3; for now these are entered by hand.">
+      <Section title="Description and requirements" description="Write these yourself, or use “Advertise” on the vacancy to have AI draft the job description from the details above.">
         <Field label="Role summary" htmlFor="summary" className="sm:col-span-2">
           <textarea id="summary" name="summary" rows={3} className="input" defaultValue={v("summary")} />
         </Field>

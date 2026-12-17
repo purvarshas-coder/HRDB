@@ -8,7 +8,7 @@ import { NAV_GROUPS } from "./nav";
 import { ThemeToggle } from "./theme";
 import { initials } from "./initials";
 
-export type NavCounts = { tasks: number; leads: number };
+export type NavCounts = { tasks: number; leads: number; approvals: number };
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
