@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
+import { Check, Copy, ExternalLink, Send, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { formatAmount, formatDateTime } from "@/lib/format";
 import { POSTING_STATUSES } from "@/lib/constants";
 import type { JobPosting } from "@/lib/types";
-import { cancelPostingApproval, publishPosting, requestPostingApproval, unpublishPosting } from "@/app/(app)/jobs/posts-actions";
+import { cancelPostingApproval, publishPosting, requestPostingApproval, shareOnLinkedIn, unpublishPosting } from "@/app/(app)/jobs/posts-actions";
 import { plainPostText } from "./post-text";
 
 const STATUS_TONE = { draft: "slate", pending_approval: "amber", approved: "indigo", published: "green", unpublished: "slate", failed: "red" } as const;
@@ -62,12 +62,17 @@ export function PublishPanel({
   freePreapproved,
   jobOpen,
   careersUrl,
+  careersLive = false,
+  linkedin = null,
 }: {
   post: JobPosting;
   isOwner: boolean;
   freePreapproved: boolean;
   jobOpen: boolean;
   careersUrl: string | null;
+  careersLive?: boolean;
+  /** The LinkedIn profile connected in Settings, if any. */
+  linkedin?: { name: string | null; expired: boolean } | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -90,13 +95,15 @@ export function PublishPanel({
   const canPublishNow = post.status === "approved" || (editable && !post.is_paid && (isOwner || freePreapproved));
   const needsApproval = editable && (post.is_paid || !(isOwner || freePreapproved));
   const guide = post.channel === "careers_page" ? null : GUIDES[post.channel];
+  const viaApi = Boolean(post.external_id);
+  const canShare = post.channel === "linkedin" && canPublishNow && !post.is_paid;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <PostingStatusBadge status={post.status} />
         <Badge tone={post.is_paid ? "amber" : "green"}>{post.is_paid ? `Paid · ${formatAmount(post.estimated_cost, post.cost_currency) ?? "cost not set"}` : "Free"}</Badge>
-        <Badge>{manual ? "Posted by hand (guided)" : "Published here"}</Badge>
+        <Badge>{viaApi ? "Shared through LinkedIn" : manual ? "Posted by hand (guided)" : "Published here"}</Badge>
         {post.duration_days ? <Badge>{post.duration_days} days</Badge> : null}
       </div>
 
@@ -117,9 +124,10 @@ export function PublishPanel({
             <p className="text-amber-700">No link recorded yet. Add it in the editor so the post can be found later.</p>
           )}
           <button type="button" className="btn-danger" disabled={pending} onClick={() => run(() => unpublishPosting(post.id))}>
-            {manual ? "Mark as taken down" : "Take down"}
+            {manual && !viaApi ? "Mark as taken down" : "Take down"}
           </button>
-          {manual ? <p className="text-xs text-slate-500">Taking it down here only updates the record; remove the listing on the platform too.</p> : null}
+          {viaApi ? <p className="text-xs text-slate-500">Taking it down deletes the post from LinkedIn.</p> : null}
+          {manual && !viaApi ? <p className="text-xs text-slate-500">Taking it down here only updates the record; remove the listing on the platform too.</p> : null}
         </div>
       ) : null}
 
@@ -135,7 +143,7 @@ export function PublishPanel({
           <p className="mb-2 text-sm font-semibold text-slate-900">How to post it</p>
           <p className="mb-3 text-xs text-slate-500">
             {post.channel === "linkedin"
-              ? "Posting through LinkedIn's API needs LinkedIn partner approval, so for now this is a guided manual step."
+              ? "A LinkedIn Jobs listing or a company page post needs LinkedIn partner approval to place through the API, so that is a guided manual step. A post on the connected LinkedIn profile can be shared from here."
               : "This portal is not connected, so this is a guided manual step."}
           </p>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
@@ -163,6 +171,28 @@ export function PublishPanel({
               ? "An Owner or Approver sees the exact text, platform, duration and cost before deciding. The decision is kept in the audit history."
               : "Free posts need the Owner, or the Owner's pre-approval of free posts in Settings."}
           </p>
+        </div>
+      ) : null}
+
+      {canShare ? (
+        <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/60 p-4 text-sm">
+          <p className="font-semibold text-slate-900">Share on LinkedIn{linkedin?.name ? ` as ${linkedin.name}` : ""}</p>
+          {linkedin && !linkedin.expired ? (
+            <>
+              <p className="text-slate-600">
+                Posts this exact text publicly on the connected LinkedIn profile{careersLive && jobOpen ? ", with a link to the application form on the careers page" : ""}. It is a feed post, not a LinkedIn Jobs listing.
+              </p>
+              {!(careersLive && jobOpen) ? <p className="text-xs text-amber-700">Publish the careers page post first if you want the LinkedIn post to link to the application form.</p> : null}
+              <button type="button" className="btn-primary" disabled={pending} onClick={() => run(() => shareOnLinkedIn(post.id))}>
+                <Send className="size-4" aria-hidden /> {pending ? "Posting…" : "Share on LinkedIn now"}
+              </button>
+            </>
+          ) : (
+            <p className="text-slate-600">
+              {linkedin?.expired ? "The LinkedIn connection has expired." : "No LinkedIn profile is connected."}{" "}
+              {isOwner ? <a href="/settings#linkedin" className="link">Connect LinkedIn in Settings</a> : "The Owner can connect it in Settings."} to share from here, or post it by hand below.
+            </p>
+          )}
         </div>
       ) : null}
 

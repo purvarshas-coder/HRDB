@@ -97,7 +97,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
       if (i.status === "error") return { tone: "err", text: "Error · see Settings" };
       return { tone: "off", text: "Waiting for admin approval" };
     }
-    if (i.provider === "linkedin") return { tone: "off", text: "Manual · applications by email or careers page" };
+    if (i.provider === "linkedin") return i.status === "connected" ? { tone: "on", text: "Sharing posts · applications via careers page" } : { tone: "off", text: "Manual · applications by email or careers page" };
     return { tone: "off", text: i.status === "not_connected" ? `Not connected · Phase ${i.planned_phase}` : i.status.replace("_", " ") };
   };
 

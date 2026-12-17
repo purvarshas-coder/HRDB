@@ -77,3 +77,8 @@ export function formatAmount(amount: number | null | undefined, currency = "INR"
 export function olderThan(value: string | null | undefined, minutes: number) {
   return !value || Date.now() - new Date(value).getTime() > minutes * 60_000;
 }
+
+/** True when the time has passed (or is missing). */
+export function isPast(value: string | null | undefined) {
+  return !value || new Date(value).getTime() <= Date.now();
+}
