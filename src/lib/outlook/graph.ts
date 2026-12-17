@@ -118,17 +118,42 @@ export type GraphMessage = {
   receivedDateTime: string;
   hasAttachments: boolean;
   from: { emailAddress: { name: string | null; address: string | null } } | null;
+  inferenceClassification?: "focused" | "other" | null;
+  internetMessageHeaders?: { name: string; value: string }[] | null;
+  /** File attachments (names and sizes only, no content), when Graph returned them. */
+  attachments?: { "@odata.type"?: string; id: string; name: string; contentType: string | null; size: number; isInline: boolean }[];
 };
 
-/** Inbox messages received at or after `since`, oldest first. */
+const BASE_FIELDS = "id,internetMessageId,subject,bodyPreview,body,receivedDateTime,hasAttachments,from";
+
+/**
+ * Inbox messages received at or after `since`, oldest first, with the headers
+ * and attachment names needed to tell applications from other mail. Falls back
+ * to the plain fields if the mailbox refuses the richer query.
+ */
 export async function listInbox(cfg: OutlookConfig, since: string, top = 25): Promise<GraphMessage[]> {
-  const q = new URLSearchParams({
+  const base = {
     $filter: `receivedDateTime ge ${since}`,
     $orderby: "receivedDateTime asc",
     $top: String(top),
-    $select: "id,internetMessageId,subject,bodyPreview,body,receivedDateTime,hasAttachments,from",
+  };
+  const rich = new URLSearchParams({
+    ...base,
+    $select: `${BASE_FIELDS},inferenceClassification,internetMessageHeaders`,
+    $expand: "attachments($select=id,name,contentType,size,isInline)",
   });
-  const res = await graph(cfg, `${mb(cfg)}/mailFolders/inbox/messages?${q}`);
+  try {
+    const res = await graph(cfg, `${mb(cfg)}/mailFolders/inbox/messages?${rich}`);
+    const data = (await res.json()) as { value: GraphMessage[] };
+    return data.value.map((m) => ({
+      ...m,
+      attachments: (m.attachments ?? []).filter((a) => !a["@odata.type"] || a["@odata.type"] === "#microsoft.graph.fileAttachment"),
+    }));
+  } catch (e) {
+    if (!(e instanceof GraphError) || e.kind !== "other") throw e;
+  }
+  const plain = new URLSearchParams({ ...base, $select: BASE_FIELDS });
+  const res = await graph(cfg, `${mb(cfg)}/mailFolders/inbox/messages?${plain}`);
   const data = (await res.json()) as { value: GraphMessage[] };
   return data.value;
 }

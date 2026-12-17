@@ -181,6 +181,12 @@ export type JobPosting = {
 export type InboundMessage = {
   id: string;
   provider: "outlook" | "careers_page" | "manual";
+  /** Where the applicant came from (LinkedIn, Outlook, careers page, manual...). */
+  source: RecordSource;
+  /** Why the inbox filter took the email in. */
+  intake_reason: string | null;
+  /** False when a job portal or a colleague sent someone else's resume. */
+  sender_is_applicant: boolean;
   external_id: string;
   internet_message_id: string | null;
   from_email: string | null;

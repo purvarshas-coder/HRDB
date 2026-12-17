@@ -20,6 +20,18 @@ const num = (v: FormDataEntryValue | null) => {
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
+/** Where the applicant came from: ?src= or utm_source= on the link, else the referring site. */
+function originOf(): string | null {
+  const q = new URLSearchParams(window.location.search);
+  const tag = (q.get("src") ?? q.get("utm_source") ?? q.get("source") ?? "").toLowerCase();
+  const ref = document.referrer.toLowerCase();
+  if (/^(linkedin|li|lnkd)/.test(tag) || /linkedin\.com|lnkd\.in/.test(ref)) return "linkedin";
+  if (/^(whatsapp|wa)$/.test(tag) || /whatsapp\.com|wa\.me/.test(ref)) return "whatsapp";
+  if (/^(naukri|indeed|foundit|monster|shine|instahyre|iimjobs|hirist|apna|internshala|job_?portal)/.test(tag)) return "job_portal";
+  if (/^referr?al/.test(tag)) return "referral";
+  return null;
+}
+
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 export function ApplyForm({ reference, title }: { reference: string; title: string }) {
@@ -66,6 +78,7 @@ export function ApplyForm({ reference, title }: { reference: string; title: stri
       p_file_name: file.name,
       p_mime_type: type,
       p_size_bytes: file.size,
+      p_source: originOf(),
     });
     if (rpcErr) {
       setState("idle");
