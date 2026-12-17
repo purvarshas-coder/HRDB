@@ -1,28 +1,49 @@
 import "server-only";
 
 /**
- * Outlook / Microsoft 365 mail intake through Microsoft Graph.
+ * Outlook mail intake through Microsoft Graph. Two ways to connect:
  *
- * Uses the OAuth 2.0 client-credentials flow with the application permission
- * Mail.Read, which a Microsoft 365 administrator grants once ("admin consent").
- * The app only reads mail: it never sends, moves, deletes or marks messages.
- * Access should be limited to the recruiting mailbox with Exchange Online
- * RBAC for Applications (see README).
+ *  1. Sign in with Microsoft (works for personal Outlook.com / Hotmail and for
+ *     work mailboxes): the Owner signs in once with the mailbox's account and
+ *     approves the delegated permissions Mail.Read + offline_access. See
+ *     ./signin.ts. Used whenever a connection is saved.
+ *  2. Company mailbox, app-only: the OAuth 2.0 client-credentials flow with the
+ *     application permission Mail.Read, which a Microsoft 365 administrator
+ *     grants once ("admin consent"). Limit it to the recruiting mailbox with
+ *     Exchange Online RBAC for Applications.
+ *
+ * Either way the app only reads mail: it never sends, moves, deletes or marks
+ * messages.
  *
  * Settings (server-only environment variables, never NEXT_PUBLIC_):
- *   MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID, MS_GRAPH_CLIENT_SECRET, OUTLOOK_MAILBOX
+ *   MS_GRAPH_CLIENT_ID, MS_GRAPH_CLIENT_SECRET (both routes)
+ *   MS_GRAPH_TENANT_ID, OUTLOOK_MAILBOX (company route only)
  */
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
-export type OutlookConfig = { tenantId: string; clientId: string; clientSecret: string; mailbox: string };
+export type OutlookConfig = {
+  mode: "signin" | "app";
+  /** The mailbox address, for display. */
+  mailbox: string;
+  /** Graph path of the mailbox: /me when signed in, /users/{address} for app-only. */
+  base: string;
+  getToken: () => Promise<string>;
+};
 
-export function outlookConfig(): OutlookConfig | null {
+/** The company (app-only) route, when all four settings are present. */
+export function appOnlyConfig(): OutlookConfig | null {
   const tenantId = process.env.MS_GRAPH_TENANT_ID?.trim();
   const clientId = process.env.MS_GRAPH_CLIENT_ID?.trim();
   const clientSecret = process.env.MS_GRAPH_CLIENT_SECRET?.trim();
   const mailbox = process.env.OUTLOOK_MAILBOX?.trim();
-  return tenantId && clientId && clientSecret && mailbox ? { tenantId, clientId, clientSecret, mailbox } : null;
+  if (!(tenantId && clientId && clientSecret && mailbox)) return null;
+  return {
+    mode: "app",
+    mailbox,
+    base: `/users/${encodeURIComponent(mailbox)}`,
+    getToken: () => appToken(tenantId, clientId, clientSecret),
+  };
 }
 
 /** Which settings are present, without revealing values. */
@@ -57,15 +78,15 @@ export class GraphError extends Error {
 
 let cached: { token: string; expires: number; key: string } | null = null;
 
-async function token(cfg: OutlookConfig) {
-  const key = `${cfg.tenantId}:${cfg.clientId}`;
+async function appToken(tenantId: string, clientId: string, clientSecret: string) {
+  const key = `${tenantId}:${clientId}`;
   if (cached && cached.key === key && cached.expires > Date.now() + 60_000) return cached.token;
-  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
+  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: cfg.clientId,
-      client_secret: cfg.clientSecret,
+      client_id: clientId,
+      client_secret: clientSecret,
       scope: "https://graph.microsoft.com/.default",
       grant_type: "client_credentials",
     }),
@@ -85,7 +106,7 @@ async function token(cfg: OutlookConfig) {
 
 async function graph(cfg: OutlookConfig, path: string): Promise<Response> {
   const res = await fetch(`${GRAPH}${path}`, {
-    headers: { Authorization: `Bearer ${await token(cfg)}`, Prefer: 'outlook.body-content-type="text"' },
+    headers: { Authorization: `Bearer ${await cfg.getToken()}`, Prefer: 'outlook.body-content-type="text"' },
     cache: "no-store",
   });
   if (res.ok) return res;
@@ -93,16 +114,21 @@ async function graph(cfg: OutlookConfig, path: string): Promise<Response> {
   const code = err.error?.code ?? "";
   const msg = err.error?.message ?? `HTTP ${res.status}`;
   if (res.status === 401 || res.status === 403 || /Authorization_RequestDenied|AccessDenied|ErrorAccessDenied/i.test(code)) {
-    throw new GraphError("Access to the mailbox was refused. The Microsoft 365 administrator needs to approve Mail.Read for this app and allow this mailbox.", "consent");
+    throw new GraphError(
+      cfg.mode === "signin"
+        ? "Access to the mailbox was refused. Connect Outlook again in Settings."
+        : "Access to the mailbox was refused. The Microsoft 365 administrator needs to approve Mail.Read for this app and allow this mailbox.",
+      "consent",
+    );
   }
   if (res.status === 404 || /ResourceNotFound|MailboxNotEnabled|ErrorInvalidUser/i.test(code)) {
-    throw new GraphError(`Mailbox not found: check OUTLOOK_MAILBOX (${cfg.mailbox}).`, "mailbox");
+    throw new GraphError(cfg.mode === "signin" ? `Mailbox not found for ${cfg.mailbox}.` : `Mailbox not found: check OUTLOOK_MAILBOX (${cfg.mailbox}).`, "mailbox");
   }
   if (res.status === 429) throw new GraphError("Microsoft is limiting requests right now. Try again in a few minutes.", "throttled");
   throw new GraphError(`Microsoft Graph error: ${msg.slice(0, 200)}`, "other");
 }
 
-const mb = (cfg: OutlookConfig) => `/users/${encodeURIComponent(cfg.mailbox)}`;
+const mb = (cfg: OutlookConfig) => cfg.base;
 
 /** Confirms the app can read the mailbox's inbox. */
 export async function checkMailbox(cfg: OutlookConfig) {

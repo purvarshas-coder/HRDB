@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth";
 import { friendlyError } from "@/lib/forms";
 import { DOCUMENT_BUCKET, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { checkMailbox, downloadAttachment, GraphError, listAttachments, listInbox, outlookConfig } from "@/lib/outlook/graph";
+import { checkMailbox, downloadAttachment, GraphError, listAttachments, listInbox } from "@/lib/outlook/graph";
+import { outlookConfig } from "@/lib/outlook/signin";
 import { matchJob, type OpenJob } from "@/lib/leads/match-job";
 import { classifyEmail, resumeAttachments } from "@/lib/outlook/classify";
 import { triageEmailWithAi } from "@/lib/ai/leads";
@@ -48,9 +49,9 @@ export type SyncResult = { error?: string; fetched?: number; skipped?: number; p
 /** Check that the app can read the mailbox, and record the result. */
 export async function testOutlookConnection(): Promise<SyncResult> {
   await requireRole("owner", "recruiter");
-  const cfg = outlookConfig();
-  if (!cfg) return { error: "Outlook is not set up yet: the Microsoft 365 app details are missing (see Settings)." };
   const supabase = await createClient();
+  const cfg = await outlookConfig(supabase);
+  if (!cfg) return { error: "Outlook is not connected yet (see Settings)." };
   try {
     await checkMailbox(cfg);
     await setStatus(supabase, "connected", null, false, { mailbox: cfg.mailbox });
@@ -73,7 +74,7 @@ export async function testOutlookConnection(): Promise<SyncResult> {
 export async function syncOutlook(): Promise<SyncResult> {
   await requireRole("owner", "recruiter");
   const supabase = await createClient();
-  const cfg = outlookConfig();
+  const cfg = await outlookConfig(supabase);
   let fetched = 0;
   let skipped = 0;
   if (cfg) {
@@ -227,8 +228,8 @@ async function processCareers(supabase: Supabase, m: InboundMessage) {
 }
 
 async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob[]) {
-  const cfg = outlookConfig();
-  if (!cfg) throw new Error("Outlook is not set up.");
+  const cfg = await outlookConfig(supabase);
+  if (!cfg) throw new Error("Outlook is not connected.");
   const email = m.from_email?.toLowerCase().trim() || null;
   const { job, reason } = matchJob(m.subject ?? "", m.body_preview ?? "", jobs);
   const notes: string[] = [];
