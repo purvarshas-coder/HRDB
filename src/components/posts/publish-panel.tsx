@@ -143,7 +143,7 @@ export function PublishPanel({
           <p className="mb-2 text-sm font-semibold text-slate-900">How to post it</p>
           <p className="mb-3 text-xs text-slate-500">
             {post.channel === "linkedin"
-              ? "A LinkedIn Jobs listing or a company page post needs LinkedIn partner approval to place through the API, so that is a guided manual step. A post on the connected LinkedIn profile can be shared from here."
+              ? `A LinkedIn Jobs listing or a company page post needs LinkedIn partner approval to place through the API, so that is a guided manual step. A post on the connected LinkedIn profile can be shared from here.${careersLive && jobOpen ? " Put the apply link in the post: applications through it are filed under LinkedIn in Incoming Leads." : ""}`
               : "This portal is not connected, so this is a guided manual step."}
           </p>
           <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
@@ -152,6 +152,9 @@ export function PublishPanel({
           <div className="mt-3 flex flex-wrap gap-2">
             <CopyButton text={post.title} label="Copy title" />
             <CopyButton text={plainPostText(post.body)} label="Copy text" />
+            {post.channel === "linkedin" && careersUrl && careersLive && jobOpen ? (
+              <CopyButton text={`${careersUrl}?src=linkedin`} label="Copy apply link" />
+            ) : null}
             {guide.url ? (
               <a href={guide.url} target="_blank" rel="noreferrer" className="btn-secondary px-2.5 py-1.5 text-xs">
                 <ExternalLink className="size-3.5" aria-hidden /> Open LinkedIn

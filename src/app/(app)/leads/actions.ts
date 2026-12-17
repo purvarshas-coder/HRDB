@@ -7,12 +7,13 @@ import { friendlyError } from "@/lib/forms";
 import { DOCUMENT_BUCKET, MAX_UPLOAD_BYTES } from "@/lib/constants";
 import { checkMailbox, downloadAttachment, GraphError, listAttachments, listInbox, outlookConfig } from "@/lib/outlook/graph";
 import { matchJob, type OpenJob } from "@/lib/leads/match-job";
+import { classifyEmail, resumeAttachments } from "@/lib/outlook/classify";
+import { triageEmailWithAi } from "@/lib/ai/leads";
 import { parseDocument } from "@/app/(app)/candidates/intelligence-actions";
 import type { InboundMessage } from "@/lib/types";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-const RESUME_EXT = /\.(pdf|docx?|rtf|txt|png|jpe?g)$/i;
 const MIME_BY_EXT: Record<string, string> = {
   pdf: "application/pdf",
   doc: "application/msword",
@@ -42,7 +43,7 @@ async function setStatus(supabase: Supabase, status: "connected" | "error" | "no
   });
 }
 
-export type SyncResult = { error?: string; fetched?: number; processed?: number; remaining?: number; note?: string };
+export type SyncResult = { error?: string; fetched?: number; skipped?: number; processed?: number; remaining?: number; note?: string };
 
 /** Check that the app can read the mailbox, and record the result. */
 export async function testOutlookConnection(): Promise<SyncResult> {
@@ -64,25 +65,76 @@ export async function testOutlookConnection(): Promise<SyncResult> {
   }
 }
 
-/** Fetch new inbox messages into the leads queue, then process a few. */
+/**
+ * Fetch new inbox messages and keep only job applications (resumes and apply
+ * emails) in the leads queue, then process a few. Everything else is skipped
+ * and not stored; only a count by reason is kept.
+ */
 export async function syncOutlook(): Promise<SyncResult> {
   await requireRole("owner", "recruiter");
   const supabase = await createClient();
   const cfg = outlookConfig();
   let fetched = 0;
+  let skipped = 0;
   if (cfg) {
     const { data: row } = await supabase.from("integrations").select("config").eq("provider", "outlook").single();
-    const cursor = (row?.config as { cursor?: string } | null)?.cursor;
-    const since = cursor ?? new Date(Date.now() - 7 * 864e5).toISOString();
+    const prev = (row?.config ?? {}) as { cursor?: string; filter?: { skipped?: number; kept?: number; reasons?: Record<string, number> } };
+    const since = prev.cursor ?? new Date(Date.now() - 7 * 864e5).toISOString();
     try {
-      const messages = await listInbox(cfg, since, 25);
-      const fresh = messages.filter((m) => m.receivedDateTime);
-      if (fresh.length) {
+      const messages = (await listInbox(cfg, since, 25)).filter((m) => m.receivedDateTime);
+      const { data: jobRows } = await supabase.from("jobs").select("id, title, reference_code").eq("status", "open");
+      const jobs = (jobRows ?? []) as OpenJob[];
+      const { data: known } = messages.length
+        ? await supabase.from("inbound_messages").select("external_id").eq("provider", "outlook").in("external_id", messages.map((m) => m.id))
+        : { data: [] };
+      const seen = new Set((known ?? []).map((k) => k.external_id));
+
+      const keep: { m: (typeof messages)[number]; source: string; reason: string; senderIsApplicant: boolean; names: string[] }[] = [];
+      const reasons: Record<string, number> = {};
+      for (const m of messages) {
+        if (seen.has(m.id)) continue;
+        const body = m.body?.content ?? m.bodyPreview ?? "";
+        const attachments = m.attachments ?? (m.hasAttachments ? await listAttachments(cfg, m.id) : []);
+        const v = classifyEmail({
+          subject: m.subject,
+          body,
+          fromAddress: m.from?.emailAddress.address ?? null,
+          fromName: m.from?.emailAddress.name ?? null,
+          mailbox: cfg.mailbox,
+          headers: m.internetMessageHeaders ?? null,
+          attachments,
+          inference: m.inferenceClassification ?? null,
+          namesVacancy: Boolean(matchJob(m.subject ?? "", body, jobs).job),
+        });
+        let decision = v.decision;
+        let reason = v.reason;
+        if (decision === "unsure") {
+          const ai = await triageEmailWithAi({ subject: m.subject, body, from: m.from?.emailAddress.address ?? null, attachments: attachments.map((a) => a.name) });
+          if (ai) {
+            decision = ai.is_application ? "application" : "skip";
+            reason = `AI: ${ai.reason}`;
+          } else {
+            // Without AI, a person decides.
+            decision = "application";
+            reason = `${v.reason}; check it`;
+          }
+        }
+        if (decision === "application") keep.push({ m, source: v.source, reason, senderIsApplicant: v.senderIsApplicant, names: attachments.map((a) => a.name) });
+        else {
+          skipped++;
+          reasons[reason] = (reasons[reason] ?? 0) + 1;
+        }
+      }
+
+      if (keep.length) {
         const { data: inserted, error } = await supabase
           .from("inbound_messages")
           .upsert(
-            fresh.map((m) => ({
+            keep.map(({ m, source, reason, senderIsApplicant }) => ({
               provider: "outlook",
+              source,
+              intake_reason: reason.slice(0, 200),
+              sender_is_applicant: senderIsApplicant,
               external_id: m.id,
               internet_message_id: m.internetMessageId,
               from_email: m.from?.emailAddress.address?.toLowerCase() ?? null,
@@ -98,8 +150,19 @@ export async function syncOutlook(): Promise<SyncResult> {
         if (error) return { error: friendlyError(error.message) };
         fetched = inserted?.length ?? 0;
       }
-      const latest = fresh.at(-1)?.receivedDateTime ?? since;
-      await setStatus(supabase, "connected", null, true, { mailbox: cfg.mailbox, cursor: latest });
+      const latest = messages.at(-1)?.receivedDateTime ?? since;
+      const merged = { ...(prev.filter?.reasons ?? {}) };
+      for (const [k, n] of Object.entries(reasons)) merged[k] = (merged[k] ?? 0) + n;
+      await setStatus(supabase, "connected", null, true, {
+        mailbox: cfg.mailbox,
+        cursor: latest,
+        filter: {
+          kept: (prev.filter?.kept ?? 0) + fetched,
+          skipped: (prev.filter?.skipped ?? 0) + skipped,
+          reasons: merged,
+          last_run: { at: new Date().toISOString(), kept: fetched, skipped },
+        },
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await setStatus(supabase, e instanceof GraphError && e.kind === "consent" ? "not_connected" : "error", msg, false, { mailbox: cfg.mailbox });
@@ -108,7 +171,7 @@ export async function syncOutlook(): Promise<SyncResult> {
     }
   }
   const out = await processInbound();
-  return { ...out, fetched };
+  return { ...out, fetched, skipped };
 }
 
 /** Work through queued leads: identify the person, keep the resume, link the vacancy, read the resume, add a task. */
@@ -171,10 +234,23 @@ async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob
   const notes: string[] = [];
 
   // Attachments that look like resumes.
+  const source = m.source ?? "outlook";
   const attachments = m.has_attachments
-    ? (await listAttachments(cfg, m.external_id)).filter((a) => RESUME_EXT.test(a.name) && a.size <= MAX_UPLOAD_BYTES)
+    ? resumeAttachments({ attachments: await listAttachments(cfg, m.external_id) }).filter((a) => a.size <= MAX_UPLOAD_BYTES)
     : [];
-  if (!email) {
+  // A job portal or a colleague sent it: the applicant is whoever the resume says.
+  const senderIsApplicant = m.sender_is_applicant !== false;
+  if (!senderIsApplicant && !attachments.length) {
+    await supabase.from("inbound_messages").update({
+      status: "needs_review",
+      status_note: "Forwarded without a readable resume. Open the email in Outlook.",
+      job_id: job?.id ?? null,
+      job_match_reason: reason,
+      processed_at: new Date().toISOString(),
+    }).eq("id", m.id);
+    return;
+  }
+  if (!email && senderIsApplicant) {
     await supabase.from("inbound_messages").update({
       status: "needs_review",
       status_note: "No sender address.",
@@ -199,18 +275,37 @@ async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob
   // Identify the candidate by email address; a new profile otherwise.
   let candidateId: string;
   let isNew = false;
-  const { data: existing } = await supabase.from("candidates").select("id").ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).order("created_at").limit(1);
-  if (existing?.length) {
+  const { data: existing } = senderIsApplicant && email
+    ? await supabase.from("candidates").select("id").ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`)).order("created_at").limit(1)
+    : { data: [] as { id: string }[] };
+  if (!senderIsApplicant) {
+    const via = source === "linkedin" ? "LinkedIn" : source === "job_portal" ? `a job portal (${email ?? "unknown"})` : `a colleague (${email ?? "unknown"})`;
+    const { data: c, error } = await supabase
+      .from("candidates")
+      .insert({
+        full_name: `New candidate from ${attachments[0].name}`.slice(0, 120),
+        source,
+        source_detail: `Resume emailed by ${via}: ${m.subject ?? "(no subject)"}`.slice(0, 300),
+        legal_basis: "Applied through a job portal or was referred",
+        field_sources: { full_name: "unknown" },
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(friendlyError(error.message));
+    candidateId = c.id;
+    isNew = true;
+  } else if (existing?.length) {
     candidateId = existing[0].id;
     notes.push("Matched an existing profile by email.");
   } else {
-    const name = (m.from_name?.trim() && !m.from_name.includes("@") ? m.from_name.trim() : null) ?? email.split("@")[0];
+    const addr = email ?? "";
+    const name = (m.from_name?.trim() && !m.from_name.includes("@") ? m.from_name.trim() : null) ?? addr.split("@")[0];
     const { data: c, error } = await supabase
       .from("candidates")
       .insert({
         full_name: name.slice(0, 120),
-        email,
-        source: "outlook",
+        email: addr,
+        source,
         source_detail: `Email: ${m.subject ?? "(no subject)"}`.slice(0, 300),
         legal_basis: "Applied by email",
         field_sources: { full_name: "inferred", email: "candidate_confirmed" },
@@ -230,7 +325,7 @@ async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob
     else {
       const { data: created, error } = await supabase
         .from("applications")
-        .insert({ candidate_id: candidateId, job_id: job.id, source: "outlook" })
+        .insert({ candidate_id: candidateId, job_id: job.id, source })
         .select("id")
         .single();
       if (error) throw new Error(friendlyError(error.message));
@@ -268,7 +363,7 @@ async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob
         file_name: a.name.slice(0, 255),
         mime_type: mime,
         size_bytes: bytes.byteLength,
-        source: "outlook",
+        source,
       })
       .select("id")
       .single();
@@ -298,7 +393,7 @@ async function processEmail(supabase: Supabase, m: InboundMessage, jobs: OpenJob
   if (!isNew) await supabase.rpc("detect_candidate_duplicates", { p_candidate: candidateId });
 
   const { data: cand } = await supabase.from("candidates").select("full_name").eq("id", candidateId).single();
-  const name = cand?.full_name ?? email;
+  const name = cand?.full_name ?? email ?? "new applicant";
   if (applicationId) {
     const { data: owner } = await supabase.from("jobs").select("owner_id").eq("id", job!.id).single();
     await supabase.from("tasks").insert({
@@ -353,7 +448,7 @@ export async function linkLeadToJob(id: string, fd: FormData): Promise<{ error?:
   if (!app) {
     const { data: created, error } = await supabase
       .from("applications")
-      .insert({ candidate_id: m.candidate_id, job_id: jobId, source: m.provider === "outlook" ? "outlook" : "careers_page" })
+      .insert({ candidate_id: m.candidate_id, job_id: jobId, source: m.source ?? (m.provider === "outlook" ? "outlook" : m.provider === "careers_page" ? "careers_page" : "manual") })
       .select("id")
       .single();
     if (error) return { error: friendlyError(error.message) };

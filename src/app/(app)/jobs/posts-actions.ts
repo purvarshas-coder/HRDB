@@ -266,7 +266,8 @@ export async function shareOnLinkedIn(id: string): Promise<{ error?: string }> {
   const link =
     job?.status === "open" && (careersLive ?? 0) > 0
       ? {
-          url: `${await siteOrigin()}/careers/${job.reference_code}`,
+          // ?src=linkedin files applications from this post under LinkedIn.
+          url: `${await siteOrigin()}/careers/${job.reference_code}?src=linkedin`,
           title: post.title,
           description: [company?.company_name, job.location, `Ref ${job.reference_code}`].filter(Boolean).join(" · "),
         }
