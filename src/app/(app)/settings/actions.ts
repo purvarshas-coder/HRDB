@@ -51,3 +51,12 @@ export async function updateWorkspaceSettings(_prev: FormState, fd: FormData): P
   revalidatePath("/careers");
   return { ok: "Saved." };
 }
+
+export async function disconnectLinkedIn() {
+  await requireRole("owner");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("linkedin_disconnect");
+  if (error) throw new Error(friendlyError(error.message));
+  revalidatePath("/settings");
+  revalidatePath("/leads");
+}

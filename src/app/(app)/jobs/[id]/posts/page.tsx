@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
 import { aiEnabled } from "@/lib/ai/client";
 import { siteOrigin } from "@/lib/site";
+import { isPast } from "@/lib/format";
 import { Callout, Card, EmptyState, JobStatusBadge, PageHeader, Segmented } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { FindMatchesButton } from "@/components/intelligence/find-matches-button";
@@ -28,13 +29,14 @@ export default async function JobPostsPage({ params, searchParams }: PageProps<"
   const profile = await getCurrentProfile();
   const supabase = await createClient();
 
-  const [{ data: jobData }, { data: postRows }, { data: settings }, { data: canEdit }, { count: matchCount }, { count: strongCount }] = await Promise.all([
+  const [{ data: jobData }, { data: postRows }, { data: settings }, { data: canEdit }, { count: matchCount }, { count: strongCount }, { data: liRow }] = await Promise.all([
     supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
     supabase.from("job_postings").select("*").eq("job_id", id),
     supabase.from("app_settings").select("company_name, free_posts_preapproved").maybeSingle(),
     supabase.rpc("can_edit_job", { p_job_id: id }),
     supabase.from("candidate_job_matches").select("id", { count: "exact", head: true }).eq("job_id", id),
     supabase.from("candidate_job_matches").select("id", { count: "exact", head: true }).eq("job_id", id).in("fit", ["strong", "good"]),
+    supabase.from("integrations").select("status, config").eq("provider", "linkedin").maybeSingle(),
   ]);
   if (!jobData) notFound();
   const job = jobData as Job;
@@ -45,6 +47,12 @@ export default async function JobPostsPage({ params, searchParams }: PageProps<"
   const selected = posts.find((p) => p.id === sp.p) ?? posts[0];
   const origin = await siteOrigin();
   const careersUrl = `${origin}/careers/${job.reference_code}`;
+  const careersLive = posts.some((p) => p.channel === "careers_page" && p.status === "published");
+  const liConfig = (liRow?.config ?? {}) as { member_name?: string; expires_at?: string };
+  const linkedin =
+    liRow?.status === "connected" && liConfig.expires_at
+      ? { name: liConfig.member_name ?? null, expired: isPast(liConfig.expires_at) }
+      : null;
   const facts = {
     title: job.title,
     location: job.location,
@@ -147,6 +155,8 @@ export default async function JobPostsPage({ params, searchParams }: PageProps<"
                     freePreapproved={Boolean(settings?.free_posts_preapproved)}
                     jobOpen={job.status === "open"}
                     careersUrl={careersUrl}
+                    careersLive={careersLive}
+                    linkedin={linkedin}
                   />
                   {selected.status !== "published" ? (
                     <form action={deletePosting.bind(null, selected.id)} className="border-t border-slate-200 pt-3">

@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth";
+import { siteOrigin } from "@/lib/site";
+import { createMemberPost, decryptToken, deletePost } from "@/lib/linkedin/client";
+import { plainPostText } from "@/components/posts/post-text";
 import { friendlyError, int, number, text, type FormState } from "@/lib/forms";
 import { AI_MODEL } from "@/lib/ai/client";
 import { generatePosts, type GeneratedPosts, type PostOptions } from "@/lib/ai/posts";
@@ -218,11 +221,100 @@ export async function publishPosting(id: string, fd: FormData): Promise<{ error?
   return {};
 }
 
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+/** The connected LinkedIn profile and its token, or a reason it cannot be used. */
+async function linkedinAccess(supabase: Supa) {
+  const { data, error } = await supabase.rpc("linkedin_access");
+  if (error) return { error: friendlyError(error.message) } as const;
+  const row = (data as { member_urn: string; member_name: string | null; token_ciphertext: string; expires_at: string }[] | null)?.[0];
+  if (!row) return { error: "LinkedIn is not connected. The Owner can connect it in Settings." } as const;
+  if (new Date(row.expires_at).getTime() < Date.now() + 60_000) return { error: "The LinkedIn connection has expired. The Owner can reconnect it in Settings." } as const;
+  return { urn: row.member_urn, name: row.member_name, token: decryptToken(row.token_ciphertext) } as const;
+}
+
+/**
+ * Share a LinkedIn post on the connected LinkedIn profile through LinkedIn's API.
+ * The same approval rules as any other publish are checked first, so nothing
+ * reaches LinkedIn that the database would refuse to record as published.
+ */
+export async function shareOnLinkedIn(id: string): Promise<{ error?: string }> {
+  const profile = await requireRole("owner", "recruiter");
+  const { supabase, post } = await loadPosting(id);
+  if (!post) return { error: "Post not found." };
+  if (post.channel !== "linkedin") return { error: "Only LinkedIn posts can be shared on LinkedIn." };
+  if (post.status === "published") return { error: "This post is already published." };
+  if (!post.body.trim()) return { error: "The post has no text yet." };
+  const editable = EDITABLE.includes(post.status);
+  if (post.is_paid) return { error: "Paid promotion cannot be bought through this connection. Share the free post, or post the paid one by hand after approval." };
+  if (post.status !== "approved") {
+    const { data: settings } = await supabase.from("app_settings").select("free_posts_preapproved").maybeSingle();
+    if (!editable || !(profile.role === "owner" || settings?.free_posts_preapproved)) {
+      return { error: "Publishing needs Owner approval (or the Owner can pre-approve free posts in Settings)." };
+    }
+  }
+
+  const li = await linkedinAccess(supabase);
+  if ("error" in li) return { error: li.error };
+
+  // Link to the vacancy's careers page only when it is live there.
+  const [{ data: job }, { count: careersLive }, { data: company }] = await Promise.all([
+    supabase.from("jobs").select("status, reference_code, title, location").eq("id", post.job_id).single(),
+    supabase.from("job_postings").select("id", { count: "exact", head: true }).eq("job_id", post.job_id).eq("channel", "careers_page").eq("status", "published"),
+    supabase.from("app_settings").select("company_name").maybeSingle(),
+  ]);
+  const link =
+    job?.status === "open" && (careersLive ?? 0) > 0
+      ? {
+          url: `${await siteOrigin()}/careers/${job.reference_code}`,
+          title: post.title,
+          description: [company?.company_name, job.location, `Ref ${job.reference_code}`].filter(Boolean).join(" · "),
+        }
+      : null;
+
+  const text = plainPostText(post.body).trim().slice(0, 2900);
+  let shared: { urn: string; url: string };
+  try {
+    shared = await createMemberPost(li.token, li.urn, text, link);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Posting on LinkedIn failed.";
+    await supabase.from("job_postings").update({ last_error: msg.slice(0, 500) }).eq("id", id);
+    refresh(post.job_id);
+    return { error: msg };
+  }
+
+  const { error } = await supabase
+    .from("job_postings")
+    .update({ status: "published", external_url: shared.url, external_id: shared.urn })
+    .eq("id", id);
+  if (error) {
+    // It is live on LinkedIn: keep the link so it can be found and removed.
+    await supabase.from("job_postings").update({ external_url: shared.url, external_id: shared.urn, last_error: `Posted on LinkedIn, but not recorded here: ${friendlyError(error.message)}` }).eq("id", id);
+    refresh(post.job_id);
+    return { error: `Posted on LinkedIn (${shared.url}), but it could not be marked as published here: ${friendlyError(error.message)}` };
+  }
+  refresh(post.job_id);
+  return {};
+}
+
 export async function unpublishPosting(id: string): Promise<{ error?: string }> {
   await requireRole("owner", "recruiter");
   const { supabase, post } = await loadPosting(id);
   if (!post) return { error: "Post not found." };
-  const { error } = await supabase.from("job_postings").update({ status: "unpublished" }).eq("id", id);
+  let note: string | null = null;
+  if (post.channel === "linkedin" && post.external_id) {
+    const li = await linkedinAccess(supabase);
+    try {
+      if ("error" in li) throw new Error(li.error);
+      await deletePost(li.token, post.external_id);
+    } catch (e) {
+      note = `Marked as taken down here, but it was not removed from LinkedIn (${e instanceof Error ? e.message : "unknown error"}). Delete it on LinkedIn: ${post.external_url ?? post.external_id}`.slice(0, 500);
+    }
+  }
+  const { error } = await supabase
+    .from("job_postings")
+    .update({ status: "unpublished", last_error: note, ...(note ? {} : { external_id: null }) })
+    .eq("id", id);
   if (error) return { error: friendlyError(error.message) };
   refresh(post.job_id);
   return {};

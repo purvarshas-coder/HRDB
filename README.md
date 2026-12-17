@@ -93,6 +93,22 @@ Until then Settings and Incoming Leads show Outlook as *not set up* or *waiting 
 
 Run [`supabase/migrations/20261218000000_phase3_job_lead_automation.sql`](supabase/migrations/20261218000000_phase3_job_lead_automation.sql) once (SQL Editor or `supabase db push`). Existing vacancies get a reference code. Then, as Owner, set the company name and careers intro under **Settings → Workspace and publishing**.
 
+### Connecting LinkedIn (share job posts)
+
+LinkedIn's self-serve developer products let one person connect **their own LinkedIn profile** and post on it. The dashboard uses that to share an approved job post, with a link card to the vacancy's careers page application form. *Take down* deletes the LinkedIn post again.
+
+What LinkedIn does **not** allow without partner approval: creating LinkedIn **Jobs** listings (Job Posting API, ATS partners only) and posting **as the company page** (Community Management API, needs an application and review). Those stay guided manual steps on the Job posts page.
+
+1. At [linkedin.com/developers](https://www.linkedin.com/developers/apps/new) create an app. It must be linked to the company's LinkedIn page, and a page admin confirms the link.
+2. Under **Products**, add *Sign In with LinkedIn using OpenID Connect* and *Share on LinkedIn* (both are instant).
+3. Under **Auth**, add the redirect URL `https://YOUR-APP/auth/linkedin/callback` (Settings shows the exact one).
+4. In Vercel add `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` (server-only), then redeploy.
+5. As Owner, open **Settings → LinkedIn → Connect LinkedIn** and sign in with the profile to post from.
+
+The access token is encrypted (AES-256-GCM, key derived from the client secret, or `LINKEDIN_TOKEN_KEY` if set) before it is stored, and only Owners and Recruiters can use it. LinkedIn tokens last 60 days with no automatic refresh for self-serve apps, so the Owner reconnects about every two months; Settings shows the date. Paid promotion is never bought through this connection, and the usual approval rules apply before anything is shared. Turn open access off before connecting a real profile, or every visitor could post on it.
+
+Database update: run [`supabase/migrations/20261219000000_linkedin_share.sql`](supabase/migrations/20261219000000_linkedin_share.sql) once.
+
 ---
 
 ## Set it up

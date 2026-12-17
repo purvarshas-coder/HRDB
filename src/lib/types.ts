@@ -169,6 +169,7 @@ export type JobPosting = {
   status: import("./constants").PostingStatus;
   approval_id: string | null;
   external_url: string | null;
+  external_id: string | null;
   published_at: string | null;
   expires_at: string | null;
   last_error: string | null;

@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { AI_MODEL, aiEnabled } from "@/lib/ai/client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Building2, History, KeyRound, Mail, Plug, UserCog, Users } from "lucide-react";
+import { Building2, History, KeyRound, Mail, Plug, Share2, UserCog, Users } from "lucide-react";
 import { Badge, Callout, Card, PageHeader } from "@/components/ui";
 import { adminConsentUrl, outlookSetupState } from "@/lib/outlook/graph";
 import { siteOrigin } from "@/lib/site";
+import { linkedinRedirectUri, linkedinSetupState } from "@/lib/linkedin/client";
+import { SubmitButton } from "@/components/submit-button";
+import { disconnectLinkedIn } from "./actions";
 import { WorkspaceForm } from "./workspace-form";
 import { OutlookTestButton } from "./outlook-test";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, isPast } from "@/lib/format";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 import { MemberRow, MyNameForm } from "./member-row";
 
@@ -51,6 +54,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const consentUrl = adminConsentUrl(consentRedirect);
   const outlookRow = (integrations ?? []).find((i) => i.provider === "outlook");
   const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
+  const li = linkedinSetupState();
+  const liRedirect = linkedinRedirectUri(origin);
+  const liRow = (integrations ?? []).find((i) => i.provider === "linkedin");
+  const liConfig = (liRow?.config ?? {}) as { member_name?: string; expires_at?: string };
+  const liConnected = liRow?.status === "connected" && Boolean(liConfig.expires_at);
+  const liExpired = liConnected && isPast(liConfig.expires_at);
+  const openAccess = Boolean(process.env.DEMO_AUTO_SIGNIN_EMAIL && process.env.DEMO_AUTO_SIGNIN_PASSWORD);
 
   type AuditRow = { id: number; action: string; entity_type: string; entity_id: string | null; changes: Record<string, unknown> | null; created_at: string; actor: { full_name: string | null; email: string | null } | null };
 
@@ -162,6 +172,71 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           {outlookRow?.last_error ? <p className="text-red-600">{outlookRow.last_error}</p> : null}
           {outlookRow?.last_synced_at ? <p className="text-xs text-slate-500">Last checked {formatDateTime(outlookRow.last_synced_at)}</p> : null}
           {isRecruiter && ms.tenant && ms.client && ms.secret && ms.mailbox ? <OutlookTestButton /> : null}
+        </div>
+      </Card>
+
+      {sp.linkedin === "connected" ? (
+        <div className="mt-6"><Callout tone="indigo" icon={Share2}>LinkedIn is connected. Free LinkedIn posts can now be shared from a vacancy&apos;s Job posts page.</Callout></div>
+      ) : sp.linkedin === "error" ? (
+        <div className="mt-6"><Callout tone="red" icon={Share2}>LinkedIn was not connected{typeof sp.reason === "string" ? `: ${sp.reason}` : "."}</Callout></div>
+      ) : null}
+
+      <Card
+        title="LinkedIn"
+        icon={Share2}
+        className="mt-6"
+        actions={<Badge tone={liExpired ? "amber" : liConnected ? "green" : "slate"}>{liExpired ? "expired" : liConnected ? "connected" : "not connected"}</Badge>}
+      >
+        <div id="linkedin" className="space-y-3 text-sm text-slate-700">
+          <p>
+            Connect one LinkedIn profile, usually the recruiter&apos;s or the founder&apos;s, to share approved job posts on it from the Job posts page, with a link to the careers page application form.
+            Taking a post down here deletes it from LinkedIn.
+          </p>
+          <p className="text-xs text-slate-500">
+            LinkedIn only lets approved partners create LinkedIn Jobs listings or post as a company page through its API. Those stay guided manual steps until the company is approved for LinkedIn&apos;s Community Management API.
+          </p>
+          {openAccess ? (
+            <Callout tone="amber">
+              Open access is on: anyone with the dashboard link is signed in as the Owner and could post on the connected LinkedIn profile. Turn on sign-in before connecting a real profile.
+            </Callout>
+          ) : null}
+          {liConnected ? (
+            <div className="space-y-2">
+              <p>
+                Connected as <span className="font-medium">{liConfig.member_name ?? "a LinkedIn member"}</span>.{" "}
+                {liExpired ? "The connection has expired: connect again to keep sharing." : `Access lasts until ${formatDateTime(liConfig.expires_at!)}; LinkedIn then asks to connect again.`}
+              </p>
+              {isOwner ? (
+                <div className="flex flex-wrap gap-2">
+                  <a href="/auth/linkedin/start" className="btn-secondary">{liExpired ? "Reconnect LinkedIn" : "Reconnect or switch profile"}</a>
+                  <form action={disconnectLinkedIn}>
+                    <SubmitButton className="btn-ghost text-red-600" pendingText="Disconnecting…">Disconnect</SubmitButton>
+                  </form>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <ol className="list-decimal space-y-1.5 pl-5">
+                <li className={li.client && li.secret ? "text-slate-500 line-through" : ""}>
+                  At <a href="https://www.linkedin.com/developers/apps/new" className="link" target="_blank" rel="noreferrer">linkedin.com/developers</a>, create an app linked to the company&apos;s LinkedIn page. Under Products, add
+                  {" "}<span className="font-medium">Sign In with LinkedIn using OpenID Connect</span> and <span className="font-medium">Share on LinkedIn</span>. Under Auth, add the redirect URL{" "}
+                  <code className="rounded bg-slate-100 px-1 text-xs">{liRedirect}</code>.
+                </li>
+                <li className={li.client && li.secret ? "text-slate-500 line-through" : ""}>
+                  Add LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET to the hosting environment (Vercel), then redeploy.
+                  <span className="mt-1 flex flex-wrap gap-1.5">
+                    <Badge tone={li.client ? "green" : "slate"}>Client ID {li.client ? "set" : "missing"}</Badge>
+                    <Badge tone={li.secret ? "green" : "slate"}>Secret {li.secret ? "set" : "missing"}</Badge>
+                  </span>
+                </li>
+                <li>The Owner connects the LinkedIn profile to post from.</li>
+              </ol>
+              {isOwner && li.client && li.secret ? (
+                <a href="/auth/linkedin/start" className="btn-primary">Connect LinkedIn</a>
+              ) : null}
+            </>
+          )}
         </div>
       </Card>
 
