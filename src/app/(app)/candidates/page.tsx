@@ -98,7 +98,7 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/candi
     if (view !== "grid") p.set("view", view);
     return `/candidates${p.toString() ? `?${p}` : ""}`;
   };
-  const topSources = ["linkedin", "referral", "job_portal", "careers_page", "manual"] as const;
+  const topSources = ["linkedin", "outlook", "careers_page", "job_portal", "referral", "manual"] as const;
 
   return (
     <>
