@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
 import { Briefcase, Globe, Inbox, Link2, Mail, MailOpen, Network, PenLine, Plug, UserPlus, UserSearch } from "lucide-react";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Segmented, StageBadge } from "@/components/ui";
-import { outlookConfig } from "@/lib/outlook/graph";
+import { outlookConfig } from "@/lib/outlook/signin";
 import { formatDateTime, olderThan } from "@/lib/format";
 import { INBOUND_STATUSES, type InboundStatus } from "@/lib/constants";
 import type { InboundMessage } from "@/lib/types";
@@ -131,7 +131,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
   );
   const canMove = profile.role === "owner" || profile.role === "recruiter";
   const intake = (integrations ?? []).filter((i) => ["linkedin", "outlook", "whatsapp", "careers_page"].includes(i.provider));
-  const outlookReady = Boolean(outlookConfig());
+  const outlookReady = canMove ? Boolean(await outlookConfig(supabase)) : false;
   const outlook = intake.find((i) => i.provider === "outlook");
   const outlookFilter = ((outlook as { config?: unknown } | undefined)?.config as { filter?: { kept?: number; skipped?: number } } | undefined)?.filter;
   const stale = olderThan(outlook?.last_synced_at, 5);
@@ -139,7 +139,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
   const channelState = (i: { provider: string; status: string; planned_phase: number | null; last_synced_at: string | null }) => {
     if (i.provider === "careers_page") return { tone: "on", text: `Live · ${careersLive ?? 0} open post${careersLive === 1 ? "" : "s"}` };
     if (i.provider === "outlook") {
-      if (!outlookReady) return { tone: "off", text: "Not set up · needs M365 admin approval" };
+      if (!outlookReady) return { tone: "off", text: "Not connected · connect in Settings" };
       if (i.status === "connected") {
         const f = outlookFilter?.skipped ? ` · ${outlookFilter.skipped} non-application email${outlookFilter.skipped === 1 ? "" : "s"} skipped` : "";
         return { tone: "on", text: i.last_synced_at ? `Connected · checked ${formatDateTime(i.last_synced_at)}${f}` : "Connected" };
@@ -239,10 +239,10 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
                     : tab === "job_portal"
                       ? "Application emails from job portals with a resume attached appear here once Outlook is connected."
                       : tab === "outlook" && !outlookReady
-                        ? "Outlook emails appear here once the Microsoft 365 administrator approves access."
+                        ? "Outlook emails appear here once the mailbox is connected in Settings."
                 : outlookReady
                   ? "New emails to the recruiting mailbox and careers-page applications appear here."
-                  : "Careers-page applications appear here. Outlook emails will too, once the Microsoft 365 administrator approves access."}
+                  : "Careers-page applications appear here. Outlook emails will too, once the mailbox is connected in Settings."}
             </EmptyState>
           ) : (
             <ul className="divide-y divide-slate-100">

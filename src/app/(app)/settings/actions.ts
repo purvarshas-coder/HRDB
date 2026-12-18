@@ -60,3 +60,11 @@ export async function disconnectLinkedIn() {
   revalidatePath("/settings");
   revalidatePath("/leads");
 }
+
+export async function disconnectOutlook() {
+  await requireRole("owner");
+  const supabase = await createClient();
+  await supabase.rpc("outlook_disconnect");
+  revalidatePath("/settings");
+  revalidatePath("/leads");
+}

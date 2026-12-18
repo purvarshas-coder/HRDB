@@ -5,10 +5,11 @@ import { getCurrentProfile } from "@/lib/auth";
 import { Building2, History, KeyRound, Mail, Plug, Share2, UserCog, Users } from "lucide-react";
 import { Badge, Callout, Card, PageHeader } from "@/components/ui";
 import { adminConsentUrl, outlookSetupState } from "@/lib/outlook/graph";
+import { outlookRedirectUri } from "@/lib/outlook/signin";
 import { siteOrigin } from "@/lib/site";
 import { linkedinRedirectUri, linkedinSetupState } from "@/lib/linkedin/client";
 import { SubmitButton } from "@/components/submit-button";
-import { disconnectLinkedIn } from "./actions";
+import { disconnectLinkedIn, disconnectOutlook } from "./actions";
 import { WorkspaceForm } from "./workspace-form";
 import { OutlookTestButton } from "./outlook-test";
 import { formatDateTime, isPast } from "@/lib/format";
@@ -53,6 +54,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const consentRedirect = `${origin}/auth/microsoft/consent`;
   const consentUrl = adminConsentUrl(consentRedirect);
   const outlookRow = (integrations ?? []).find((i) => i.provider === "outlook");
+  const outlookRedirect = outlookRedirectUri(origin);
+  const outlookCfg = (outlookRow?.config ?? {}) as { mode?: string; mailbox?: string };
+  const outlookSignedIn = outlookCfg.mode === "signin";
   const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
   const li = linkedinSetupState();
   const liRedirect = linkedinRedirectUri(origin);
@@ -131,47 +135,93 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         )}
       </Card>
 
-      {sp.outlook === "approved" ? (
+      {sp.outlook === "connected" ? (
+        <div className="mt-6"><Callout tone="indigo" icon={Mail}>Outlook is connected. Resume and application emails now come into Incoming Leads whenever someone opens it.</Callout></div>
+      ) : sp.outlook === "approved" ? (
         <div className="mt-6"><Callout tone="indigo" icon={Mail}>The Microsoft 365 administrator approved access. Use “Test connection” below to confirm the mailbox can be read.</Callout></div>
-      ) : sp.outlook === "declined" ? (
-        <div className="mt-6"><Callout tone="red" icon={Mail}>Microsoft 365 access was not approved{typeof sp.reason === "string" ? `: ${sp.reason}` : "."}</Callout></div>
+      ) : sp.outlook === "declined" || sp.outlook === "error" ? (
+        <div className="mt-6"><Callout tone="red" icon={Mail}>Outlook was not connected{typeof sp.reason === "string" ? `: ${sp.reason}` : "."}</Callout></div>
       ) : null}
 
-      <Card title="Outlook / Microsoft 365 email intake" icon={Mail} className="mt-6" actions={<Badge tone={outlookRow?.status === "connected" ? "green" : outlookRow?.status === "error" ? "red" : "slate"}>{String(outlookRow?.status ?? "not_connected").replace("_", " ")}</Badge>}>
+      <Card title="Outlook email intake" icon={Mail} className="mt-6" actions={<Badge tone={outlookRow?.status === "connected" ? "green" : outlookRow?.status === "error" ? "red" : "slate"}>{String(outlookRow?.status ?? "not_connected").replace("_", " ")}</Badge>}>
         <div id="integrations" className="space-y-3 text-sm text-slate-700">
           <p>
-            Emails to the recruiting mailbox, with their resume attachments, come into Incoming Leads and are linked to the right vacancy by its reference code or title.
+            Resume and application emails sent to the recruiting mailbox, with their attachments, come into Incoming Leads and are linked to the right vacancy by its reference code or title. Other email is skipped and not stored.
             The app only <span className="font-medium">reads</span> mail; it never sends, moves or deletes anything.
           </p>
-          <ol className="list-decimal space-y-1.5 pl-5">
-            <li className={ms.tenant && ms.client && ms.secret ? "text-slate-500 line-through" : ""}>
-              Register an app in Microsoft Entra ID (Azure) with the <span className="font-medium">Mail.Read</span> application permission, and add the redirect URI <code className="rounded bg-slate-100 px-1 text-xs">{consentRedirect}</code>.
-            </li>
-            <li className={ms.tenant && ms.client && ms.secret && ms.mailbox ? "text-slate-500 line-through" : ""}>
-              Add MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID, MS_GRAPH_CLIENT_SECRET and OUTLOOK_MAILBOX to the hosting environment (Vercel), then redeploy.
-              <span className="mt-1 flex flex-wrap gap-1.5">
-                <Badge tone={ms.tenant ? "green" : "slate"}>Tenant {ms.tenant ? "set" : "missing"}</Badge>
-                <Badge tone={ms.client ? "green" : "slate"}>App ID {ms.client ? "set" : "missing"}</Badge>
-                <Badge tone={ms.secret ? "green" : "slate"}>Secret {ms.secret ? "set" : "missing"}</Badge>
-                <Badge tone={ms.mailbox ? "green" : "slate"}>Mailbox {ms.mailbox ?? "missing"}</Badge>
-              </span>
-            </li>
-            <li>
-              The client&apos;s Microsoft 365 administrator approves access{" "}
-              {consentUrl ? (
-                <>
-                  with <a href={consentUrl} className="link" target="_blank" rel="noreferrer">this approval link</a> (send it to them),
-                </>
-              ) : (
-                "(the approval link appears once the app ID is set),"
-              )}{" "}
-              and limits the app to the recruiting mailbox only with Exchange Online RBAC for Applications.
-            </li>
-            <li>Test the connection. After that, the inbox is checked whenever someone opens Incoming Leads.</li>
-          </ol>
+          {openAccess ? (
+            <Callout tone="amber">
+              Open access is on: anyone with the dashboard link is signed in as the Owner and can see every lead imported from this mailbox. Turn on sign-in before connecting a real mailbox.
+            </Callout>
+          ) : null}
+          {outlookSignedIn ? (
+            <div className="space-y-2">
+              <p>
+                Connected to <span className="font-medium">{outlookCfg.mailbox ?? "a Microsoft account"}</span> by signing in with Microsoft. The inbox is checked whenever someone opens Incoming Leads.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {isRecruiter ? <OutlookTestButton /> : null}
+                {isOwner ? (
+                  <>
+                    <a href="/auth/microsoft/start" className="btn-secondary">Reconnect or switch mailbox</a>
+                    <form action={disconnectOutlook}>
+                      <SubmitButton className="btn-ghost text-red-600" pendingText="Disconnecting…">Disconnect</SubmitButton>
+                    </form>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="font-medium text-slate-900">Connect by signing in with Microsoft (personal Outlook.com / Hotmail, or a work mailbox)</p>
+              <ol className="list-decimal space-y-1.5 pl-5">
+                <li className={ms.client && ms.secret ? "text-slate-500 line-through" : ""}>
+                  In the Azure portal, under App registrations, register an app that accepts{" "}
+                  <span className="font-medium">accounts in any organizational directory and personal Microsoft accounts</span>, with the Web redirect URI{" "}
+                  <code className="rounded bg-slate-100 px-1 text-xs">{outlookRedirect}</code>. Add a client secret.
+                </li>
+                <li className={ms.client && ms.secret ? "text-slate-500 line-through" : ""}>
+                  Add MS_GRAPH_CLIENT_ID and MS_GRAPH_CLIENT_SECRET to the hosting environment (Vercel), then redeploy.
+                  <span className="mt-1 flex flex-wrap gap-1.5">
+                    <Badge tone={ms.client ? "green" : "slate"}>App ID {ms.client ? "set" : "missing"}</Badge>
+                    <Badge tone={ms.secret ? "green" : "slate"}>Secret {ms.secret ? "set" : "missing"}</Badge>
+                  </span>
+                </li>
+                <li>The Owner clicks Connect Outlook, signs in with the mailbox&apos;s Microsoft account and accepts read-only mail access.</li>
+              </ol>
+              {isOwner && ms.client && ms.secret ? <a href="/auth/microsoft/start" className="btn-primary">Connect Outlook</a> : null}
+
+              <details className="rounded-lg border border-slate-200 px-3 py-2">
+                <summary className="cursor-pointer font-medium text-slate-900">Company Microsoft 365 mailbox without a sign-in (administrator approval)</summary>
+                <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+                  <li>
+                    Register the app with the <span className="font-medium">Mail.Read</span> application permission, and add the redirect URI <code className="rounded bg-slate-100 px-1 text-xs">{consentRedirect}</code>.
+                  </li>
+                  <li>
+                    Also add MS_GRAPH_TENANT_ID and OUTLOOK_MAILBOX to the hosting environment, then redeploy.
+                    <span className="mt-1 flex flex-wrap gap-1.5">
+                      <Badge tone={ms.tenant ? "green" : "slate"}>Tenant {ms.tenant ? "set" : "missing"}</Badge>
+                      <Badge tone={ms.mailbox ? "green" : "slate"}>Mailbox {ms.mailbox ?? "missing"}</Badge>
+                    </span>
+                  </li>
+                  <li>
+                    The Microsoft 365 administrator approves access{" "}
+                    {consentUrl ? (
+                      <>
+                        with <a href={consentUrl} className="link" target="_blank" rel="noreferrer">this approval link</a> (send it to them),
+                      </>
+                    ) : (
+                      "(the approval link appears once the app ID is set),"
+                    )}{" "}
+                    and limits the app to the recruiting mailbox only with Exchange Online RBAC for Applications.
+                  </li>
+                </ol>
+                {isRecruiter && ms.tenant && ms.client && ms.secret && ms.mailbox ? <div className="mt-2"><OutlookTestButton /></div> : null}
+              </details>
+            </>
+          )}
           {outlookRow?.last_error ? <p className="text-red-600">{outlookRow.last_error}</p> : null}
           {outlookRow?.last_synced_at ? <p className="text-xs text-slate-500">Last checked {formatDateTime(outlookRow.last_synced_at)}</p> : null}
-          {isRecruiter && ms.tenant && ms.client && ms.secret && ms.mailbox ? <OutlookTestButton /> : null}
         </div>
       </Card>
 
