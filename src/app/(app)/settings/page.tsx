@@ -5,7 +5,7 @@ import { getCurrentProfile } from "@/lib/auth";
 import { Building2, History, KeyRound, Mail, Plug, Share2, UserCog, Users } from "lucide-react";
 import { Badge, Callout, Card, PageHeader } from "@/components/ui";
 import { adminConsentUrl, outlookSetupState } from "@/lib/outlook/graph";
-import { outlookRedirectUri } from "@/lib/outlook/signin";
+import { outlookConfig, outlookRedirectUri } from "@/lib/outlook/signin";
 import { siteOrigin } from "@/lib/site";
 import { linkedinRedirectUri, linkedinSetupState } from "@/lib/linkedin/client";
 import { SubmitButton } from "@/components/submit-button";
@@ -47,7 +47,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           .order("created_at", { ascending: false })
           .limit(50)
       : Promise.resolve({ data: [] }),
-    supabase.from("app_settings").select("company_name, careers_intro, free_posts_preapproved").maybeSingle(),
+    supabase.from("app_settings").select("company_name, careers_intro, free_posts_preapproved, follow_up_after_days, feedback_due_hours").maybeSingle(),
   ]);
   const origin = await siteOrigin();
   const ms = outlookSetupState();
@@ -58,6 +58,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const outlookCfg = (outlookRow?.config ?? {}) as { mode?: string; mailbox?: string };
   const outlookSignedIn = outlookCfg.mode === "signin";
   const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
+  const outlookLive = isRecruiter && outlookSignedIn ? await outlookConfig(supabase).catch(() => null) : null;
   const li = linkedinSetupState();
   const liRedirect = linkedinRedirectUri(origin);
   const liRow = (integrations ?? []).find((i) => i.provider === "linkedin");
@@ -96,6 +97,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             companyName={settings?.company_name ?? ""}
             intro={settings?.careers_intro ?? ""}
             freePreapproved={Boolean(settings?.free_posts_preapproved)}
+            followUpDays={settings?.follow_up_after_days ?? 3}
+            feedbackHours={settings?.feedback_due_hours ?? 24}
           />
           <p className="mt-3 text-xs text-slate-500">
             Public careers page: <a href={`${origin}/careers`} target="_blank" rel="noreferrer" className="link">{origin}/careers</a>
@@ -135,7 +138,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         )}
       </Card>
 
-      {sp.outlook === "connected" ? (
+      {sp.outlook === "sending" ? (
+        <div className="mt-6"><Callout tone="indigo" icon={Mail}>Sending and the calendar are on. Messages and invitations still go out only when someone presses Send.</Callout></div>
+      ) : sp.outlook === "sending-partial" ? (
+        <div className="mt-6"><Callout tone="amber" icon={Mail}>Outlook reconnected, but Microsoft did not grant both sending and calendar access. For a work mailbox, the Microsoft 365 administrator may need to approve Mail.Send and Calendars.ReadWrite for the app first.</Callout></div>
+      ) : sp.outlook === "connected" ? (
         <div className="mt-6"><Callout tone="indigo" icon={Mail}>Outlook is connected. Resume and application emails now come into Incoming Leads whenever someone opens it.</Callout></div>
       ) : sp.outlook === "approved" ? (
         <div className="mt-6"><Callout tone="indigo" icon={Mail}>The Microsoft 365 administrator approved access. Use “Test connection” below to confirm the mailbox can be read.</Callout></div>
@@ -147,7 +154,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <div id="integrations" className="space-y-3 text-sm text-slate-700">
           <p>
             Resume and application emails sent to the recruiting mailbox, with their attachments, come into Incoming Leads and are linked to the right vacancy by its reference code or title. Other email is skipped and not stored.
-            The app only <span className="font-medium">reads</span> mail; it never sends, moves or deletes anything.
+            Importing only <span className="font-medium">reads</span> mail. Sending a reviewed message and adding interviews to the calendar are separate permissions, below; nothing is ever moved or deleted.
           </p>
           {openAccess ? (
             <Callout tone="amber">
@@ -157,12 +164,28 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           {outlookSignedIn ? (
             <div className="space-y-2">
               <p>
-                Connected to <span className="font-medium">{outlookCfg.mailbox ?? "a Microsoft account"}</span> by signing in with Microsoft. The inbox is checked whenever someone opens Incoming Leads.
+                Connected to <span className="font-medium">{outlookCfg.mailbox ?? "a Microsoft account"}</span> by signing in with Microsoft. The inbox is checked whenever someone opens Incoming Leads, and replies from candidates you wrote to go on their conversation timeline.
               </p>
+              {outlookLive ? (
+                <p className="flex flex-wrap gap-2">
+                  <Badge tone="green" dot>Read mail</Badge>
+                  <Badge tone={outlookLive.canSend ? "green" : "slate"} dot>{outlookLive.canSend ? "Send reviewed messages" : "Sending off"}</Badge>
+                  <Badge tone={outlookLive.canCalendar ? "green" : "slate"} dot>{outlookLive.canCalendar ? "Interview calendar" : "Calendar off"}</Badge>
+                </p>
+              ) : null}
+              {outlookLive && !(outlookLive.canSend && outlookLive.canCalendar) ? (
+                <p className="text-xs text-slate-500">
+                  “Allow sending and calendar” asks Microsoft for two more permissions: Mail.Send (send a message after a recruiter reviews it and presses Send) and Calendars.ReadWrite (add, move and cancel interviews, and find free times).
+                  Add both as delegated Microsoft Graph permissions to the Azure app first; a work mailbox may need its administrator to approve them.
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 {isRecruiter ? <OutlookTestButton /> : null}
                 {isOwner ? (
                   <>
+                    <a href="/auth/microsoft/start?extend=1" className={outlookLive?.canSend && outlookLive?.canCalendar ? "btn-ghost" : "btn-primary"}>
+                      {outlookLive?.canSend && outlookLive?.canCalendar ? "Re-approve sending and calendar" : "Allow sending and calendar"}
+                    </a>
                     <a href="/auth/microsoft/start" className="btn-secondary">Reconnect or switch mailbox</a>
                     <form action={disconnectOutlook}>
                       <SubmitButton className="btn-ghost text-red-600" pendingText="Disconnecting…">Disconnect</SubmitButton>

@@ -70,6 +70,9 @@ export type Candidate = {
   legal_basis: string | null;
   retention_until: string | null;
   notes: string | null;
+  contact_opt_out: boolean;
+  opted_out_at: string | null;
+  opt_out_reason: string | null;
   summary: string | null;
   work_history: WorkHistoryItem[];
   field_sources: Record<string, string>;

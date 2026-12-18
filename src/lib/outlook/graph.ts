@@ -29,6 +29,11 @@ export type OutlookConfig = {
   /** Graph path of the mailbox: /me when signed in, /users/{address} for app-only. */
   base: string;
   getToken: () => Promise<string>;
+  /** Signed-in account's display name, when known. */
+  accountName?: string | null;
+  /** Sending mail and writing the calendar were granted (signed-in route only). */
+  canSend?: boolean;
+  canCalendar?: boolean;
 };
 
 /** The company (app-only) route, when all four settings are present. */
@@ -104,9 +109,15 @@ async function appToken(tenantId: string, clientId: string, clientSecret: string
   return body.access_token;
 }
 
-async function graph(cfg: OutlookConfig, path: string): Promise<Response> {
+export async function graph(cfg: OutlookConfig, path: string, init?: { method?: string; body?: unknown }): Promise<Response> {
   const res = await fetch(`${GRAPH}${path}`, {
-    headers: { Authorization: `Bearer ${await cfg.getToken()}`, Prefer: 'outlook.body-content-type="text"' },
+    method: init?.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${await cfg.getToken()}`,
+      Prefer: 'outlook.body-content-type="text", outlook.timezone="India Standard Time"',
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",
   });
   if (res.ok) return res;
@@ -114,8 +125,11 @@ async function graph(cfg: OutlookConfig, path: string): Promise<Response> {
   const code = err.error?.code ?? "";
   const msg = err.error?.message ?? `HTTP ${res.status}`;
   if (res.status === 401 || res.status === 403 || /Authorization_RequestDenied|AccessDenied|ErrorAccessDenied/i.test(code)) {
+    const writing = init?.method && init.method !== "GET";
     throw new GraphError(
-      cfg.mode === "signin"
+      writing
+        ? `Microsoft refused the request (${msg.slice(0, 120)}). In Settings, press "Allow sending and calendar" and accept the permissions.`
+        : cfg.mode === "signin"
         ? "Access to the mailbox was refused. Connect Outlook again in Settings."
         : "Access to the mailbox was refused. The Microsoft 365 administrator needs to approve Mail.Read for this app and allow this mailbox.",
       "consent",
@@ -138,6 +152,7 @@ export async function checkMailbox(cfg: OutlookConfig) {
 export type GraphMessage = {
   id: string;
   internetMessageId: string | null;
+  conversationId?: string | null;
   subject: string | null;
   bodyPreview: string | null;
   body: { content: string } | null;
@@ -150,7 +165,7 @@ export type GraphMessage = {
   attachments?: { "@odata.type"?: string; id: string; name: string; contentType: string | null; size: number; isInline: boolean }[];
 };
 
-const BASE_FIELDS = "id,internetMessageId,subject,bodyPreview,body,receivedDateTime,hasAttachments,from";
+const BASE_FIELDS = "id,internetMessageId,conversationId,subject,bodyPreview,body,receivedDateTime,hasAttachments,from";
 
 /**
  * Inbox messages received at or after `since`, oldest first, with the headers

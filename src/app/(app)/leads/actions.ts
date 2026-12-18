@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth";
 import { friendlyError } from "@/lib/forms";
 import { DOCUMENT_BUCKET, MAX_UPLOAD_BYTES } from "@/lib/constants";
-import { checkMailbox, downloadAttachment, GraphError, listAttachments, listInbox } from "@/lib/outlook/graph";
+import { checkMailbox, downloadAttachment, GraphError, listAttachments, listInbox, type GraphMessage } from "@/lib/outlook/graph";
 import { outlookConfig } from "@/lib/outlook/signin";
 import { matchJob, type OpenJob } from "@/lib/leads/match-job";
 import { classifyEmail, resumeAttachments } from "@/lib/outlook/classify";
@@ -44,7 +44,7 @@ async function setStatus(supabase: Supabase, status: "connected" | "error" | "no
   });
 }
 
-export type SyncResult = { error?: string; fetched?: number; skipped?: number; processed?: number; remaining?: number; note?: string };
+export type SyncResult = { error?: string; fetched?: number; skipped?: number; processed?: number; remaining?: number; note?: string; replies?: number };
 
 /** Check that the app can read the mailbox, and record the result. */
 export async function testOutlookConnection(): Promise<SyncResult> {
@@ -77,6 +77,7 @@ export async function syncOutlook(): Promise<SyncResult> {
   const cfg = await outlookConfig(supabase);
   let fetched = 0;
   let skipped = 0;
+  let replies = 0;
   if (cfg) {
     const { data: row } = await supabase.from("integrations").select("config").eq("provider", "outlook").single();
     const prev = (row?.config ?? {}) as { cursor?: string; filter?: { skipped?: number; kept?: number; reasons?: Record<string, number> } };
@@ -90,10 +91,39 @@ export async function syncOutlook(): Promise<SyncResult> {
         : { data: [] };
       const seen = new Set((known ?? []).map((k) => k.external_id));
 
+      // Replies from candidates we have written to go on their conversation
+      // timeline (and open a "Reply from" task) instead of the leads queue.
+      const replyOf = await findReplies(supabase, messages);
+      if (replyOf.size) {
+        const rows = messages
+          .filter((m) => replyOf.has(m.id))
+          .map((m) => {
+            const r = replyOf.get(m.id)!;
+            return {
+              candidate_id: r.candidateId,
+              application_id: r.applicationId,
+              job_id: r.jobId,
+              channel: "email",
+              direction: "inbound",
+              external_ref: m.id,
+              conversation_id: m.conversationId ?? null,
+              subject: m.subject?.slice(0, 500) ?? null,
+              body: (m.body?.content ?? m.bodyPreview ?? "").slice(0, 20000),
+              body_preview: (m.body?.content ?? m.bodyPreview ?? "").slice(0, 1000),
+              occurred_at: m.receivedDateTime,
+              sent_via: "import",
+              status: "received",
+            };
+          });
+        const { error: replyErr } = await supabase.from("communications").insert(rows);
+        if (!replyErr) replies = rows.length;
+      }
+
       const keep: { m: (typeof messages)[number]; source: string; reason: string; senderIsApplicant: boolean; names: string[] }[] = [];
       const reasons: Record<string, number> = {};
       for (const m of messages) {
         if (seen.has(m.id)) continue;
+        if (replyOf.has(m.id) && !m.hasAttachments) continue;
         const body = m.body?.content ?? m.bodyPreview ?? "";
         const attachments = m.attachments ?? (m.hasAttachments ? await listAttachments(cfg, m.id) : []);
         const v = classifyEmail({
@@ -172,7 +202,48 @@ export async function syncOutlook(): Promise<SyncResult> {
     }
   }
   const out = await processInbound();
-  return { ...out, fetched, skipped };
+  if (replies) revalidatePath("/follow-ups");
+  return { ...out, fetched, skipped, replies };
+}
+
+/**
+ * Messages that are replies from candidates we contacted: same Outlook thread
+ * as a message we sent, or from the address of a candidate we wrote to in the
+ * last 90 days. Already recorded messages are left out.
+ */
+async function findReplies(supabase: Supabase, messages: GraphMessage[]) {
+  const out = new Map<string, { candidateId: string; applicationId: string | null; jobId: string | null }>();
+  if (!messages.length) return out;
+  const { data: done } = await supabase.from("communications").select("external_ref").in("external_ref", messages.map((m) => m.id));
+  const recorded = new Set((done ?? []).map((d) => d.external_ref));
+  const fresh = messages.filter((m) => !recorded.has(m.id));
+  const convIds = Array.from(new Set(fresh.map((m) => m.conversationId).filter((x): x is string => Boolean(x))));
+  const froms = Array.from(new Set(fresh.map((m) => m.from?.emailAddress.address?.toLowerCase()).filter((x): x is string => Boolean(x))));
+  if (!convIds.length && !froms.length) return out;
+  const since = new Date(Date.now() - 90 * 864e5).toISOString();
+  const [byThread, byAddress] = await Promise.all([
+    convIds.length
+      ? supabase.from("communications").select("candidate_id, application_id, job_id, conversation_id").eq("direction", "outbound").in("conversation_id", convIds)
+      : Promise.resolve({ data: [] as { candidate_id: string; application_id: string | null; job_id: string | null; conversation_id: string | null }[] }),
+    froms.length
+      ? supabase
+          .from("communications")
+          .select("candidate_id, application_id, job_id, to_address, occurred_at")
+          .eq("direction", "outbound")
+          .eq("channel", "email")
+          .gte("occurred_at", since)
+          .in("to_address", froms)
+          .order("occurred_at", { ascending: false })
+      : Promise.resolve({ data: [] as { candidate_id: string; application_id: string | null; job_id: string | null; to_address: string | null }[] }),
+  ]);
+  const threads = new Map((byThread.data ?? []).map((r) => [r.conversation_id, r]));
+  const addresses = new Map<string, (typeof byAddress.data & object)[number]>();
+  for (const r of byAddress.data ?? []) if (r.to_address && !addresses.has(r.to_address)) addresses.set(r.to_address, r);
+  for (const m of fresh) {
+    const hit = (m.conversationId && threads.get(m.conversationId)) || addresses.get(m.from?.emailAddress.address?.toLowerCase() ?? "");
+    if (hit) out.set(m.id, { candidateId: hit.candidate_id, applicationId: hit.application_id, jobId: hit.job_id });
+  }
+  return out;
 }
 
 /** Work through queued leads: identify the person, keep the resume, link the vacancy, read the resume, add a task. */

@@ -30,10 +30,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(back);
   }
 
+  // ?extend=1 also asks to send reviewed messages and manage interview events.
+  const extended = request.nextUrl.searchParams.get("extend") === "1";
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
-  const res = NextResponse.redirect(signinUrl(c.clientId, c.authority, outlookRedirectUri(await siteOrigin()), state, pkceChallenge(verifier)));
-  res.cookies.set(STATE_COOKIE, `${state}.${verifier}`, {
+  const res = NextResponse.redirect(signinUrl(c.clientId, c.authority, outlookRedirectUri(await siteOrigin()), state, pkceChallenge(verifier), extended));
+  res.cookies.set(STATE_COOKIE, `${state}.${verifier}.${extended ? "1" : "0"}`, {
     httpOnly: true,
     secure: request.nextUrl.protocol === "https:",
     sameSite: "lax",

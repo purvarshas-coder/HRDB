@@ -122,3 +122,14 @@ export const INBOUND_STATUSES = {
   failed: "Failed",
 } as const;
 export type InboundStatus = keyof typeof INBOUND_STATUSES;
+
+export const RECOMMENDATIONS: Record<string, { label: string; tone: "green" | "amber" | "red" | "slate" }> = {
+  strong_yes: { label: "Strong yes", tone: "green" },
+  yes: { label: "Yes", tone: "green" },
+  undecided: { label: "Undecided", tone: "amber" },
+  no: { label: "No", tone: "red" },
+  strong_no: { label: "Strong no", tone: "red" },
+};
+
+/** Default scorecard when a vacancy has no interview criteria. Job-related only. */
+export const DEFAULT_CRITERIA = ["Role-specific knowledge and skills", "Relevant experience", "Problem solving", "Communication"];

@@ -8,7 +8,7 @@ import { NAV_GROUPS } from "./nav";
 import { ThemeToggle } from "./theme";
 import { initials } from "./initials";
 
-export type NavCounts = { tasks: number; leads: number; approvals: number };
+export type NavCounts = { tasks: number; leads: number; approvals: number; followUps: number; interviews: number };
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -64,12 +64,10 @@ function UserBlock({ name, roleLabel }: { name: string; roleLabel: string }) {
           <p className="truncate text-sm font-medium text-[#eef1f7]">{name}</p>
           <p className="truncate text-xs text-[#6b7490]">{roleLabel}</p>
         </div>
-        <form action="/auth/signout" method="post">
-          <button type="submit" title="Sign out" className="flex size-8 items-center justify-center rounded-lg text-[#6b7490] transition hover:bg-[#fff]/[0.06] hover:text-[#ffffff]">
-            <LogOut className="size-4" aria-hidden />
-            <span className="sr-only">Sign out</span>
-          </button>
-        </form>
+        <Link href="/sign-out" title="Sign out" className="flex size-8 items-center justify-center rounded-lg text-[#6b7490] transition hover:bg-[#fff]/[0.06] hover:text-[#ffffff]">
+          <LogOut className="size-4" aria-hidden />
+          <span className="sr-only">Sign out</span>
+        </Link>
       </div>
       <div className="mt-3 flex items-center justify-between">
         <span className="text-xs text-[#6b7490]">Theme</span>

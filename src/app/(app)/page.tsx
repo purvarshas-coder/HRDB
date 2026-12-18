@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { refreshDailyTasks } from "@/lib/ops/refresh";
 import { getCurrentProfile } from "@/lib/auth";
 import { Avatar, Card, EmptyState, JobStatusBadge, PriorityBadge, StageBadge, StatCard } from "@/components/ui";
 import { BarList, Donut, Legend, Sparkline, StackedBar } from "@/components/charts";
@@ -38,6 +39,7 @@ function greeting() {
 export default async function OverviewPage() {
   const profile = await getCurrentProfile();
   const supabase = await createClient();
+  await refreshDailyTasks(supabase);
   const today = todayISO();
   const weekAgo = daysAgoISO(7);
   const monthAgo = daysAgoISO(30);
@@ -61,6 +63,7 @@ export default async function OverviewPage() {
     allApps,
     newTalent,
     openJobs,
+    followUpQueue,
   ] = await Promise.all([
     supabase.from("jobs").select("id", count).eq("status", "open"),
     supabase.from("interviews").select("id", count).eq("status", "scheduled").gte("scheduled_start", dayStart).lt("scheduled_start", dayEnd),
@@ -91,6 +94,7 @@ export default async function OverviewPage() {
       .in("status", ["open", "on_hold"])
       .order("created_at", { ascending: true })
       .limit(8),
+    supabase.from("applications").select("id", count).in("stage", ["shortlisted", "contacting"]).lte("next_follow_up_on", today),
   ]);
 
   const integrationRows = integrations.data ?? [];
@@ -234,12 +238,12 @@ export default async function OverviewPage() {
         />
         <StatCard
           label="Follow-ups due"
-          value={followUpsDue.count ?? 0}
-          hint="Tasks due today or overdue"
-          href="/tasks"
+          value={followUpQueue.count ?? 0}
+          hint={`${followUpsDue.count ?? 0} task${followUpsDue.count === 1 ? "" : "s"} due today or overdue`}
+          href="/follow-ups"
           icon={Clock}
           tone="amber"
-          alert={(followUpsDue.count ?? 0) > 0}
+          alert={(followUpQueue.count ?? 0) > 0}
         />
       </div>
 
