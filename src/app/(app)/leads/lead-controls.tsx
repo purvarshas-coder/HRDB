@@ -70,7 +70,7 @@ export function LinkLead({ id, jobs, current }: { id: string; jobs: { id: string
   const [error, setError] = useState<string>();
   return (
     <form
-      className="flex gap-1.5"
+      className="flex min-w-0 flex-1 flex-wrap gap-1.5 sm:flex-none"
       action={(fd) =>
         start(async () => {
           setError(undefined);
@@ -81,14 +81,14 @@ export function LinkLead({ id, jobs, current }: { id: string; jobs: { id: string
       }
     >
       <label htmlFor={`job-${id}`} className="sr-only">Vacancy</label>
-      <select id={`job-${id}`} name="job_id" className="input w-44 py-1 text-xs" defaultValue={current ?? ""}>
+      <select id={`job-${id}`} name="job_id" className="input min-w-0 flex-1 py-1 text-xs sm:w-52 sm:flex-none" defaultValue={current ?? ""}>
         <option value="">Choose vacancy…</option>
         {jobs.map((j) => (
           <option key={j.id} value={j.id}>{j.title} ({j.reference_code})</option>
         ))}
       </select>
       <button type="submit" className="btn-secondary px-2 py-1 text-xs" disabled={pending}>Link</button>
-      {error ? <span role="alert" className="text-xs text-red-600">{error}</span> : null}
+      {error ? <span role="alert" className="basis-full text-xs text-red-600">{error}</span> : null}
     </form>
   );
 }
