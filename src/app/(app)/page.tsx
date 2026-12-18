@@ -205,7 +205,7 @@ export default async function OverviewPage() {
       </section>
 
       {/* Primary KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="New applications"
           value={newApps7}
@@ -244,7 +244,7 @@ export default async function OverviewPage() {
       </div>
 
       {/* Secondary KPIs */}
-      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:mt-4 md:grid-cols-5">
         {[
           { label: "Open vacancies", value: activeJobs.count ?? 0, href: "/jobs?status=open", icon: Briefcase },
           { label: "Interviews today / 7d", value: `${interviewsToday.count ?? 0} / ${interviewsWeek.count ?? 0}`, href: "/interviews", icon: CalendarClock },
@@ -261,7 +261,7 @@ export default async function OverviewPage() {
             <s.icon className="size-4 shrink-0 text-slate-400 transition group-hover:text-indigo-600" aria-hidden />
             <div className="min-w-0">
               <p className="text-lg leading-tight font-semibold text-slate-900 tabular-nums">{s.value}</p>
-              <p className="truncate text-xs text-slate-500">{s.label}</p>
+              <p className="text-xs leading-snug text-slate-500">{s.label}</p>
             </div>
           </Link>
         ))}
@@ -344,7 +344,7 @@ export default async function OverviewPage() {
               {taskRows.map((t) => {
                 const late = t.due_date !== null && t.due_date < today;
                 return (
-                  <li key={t.id} className="flex items-start gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-slate-200 hover:bg-slate-50">
+                  <li key={t.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-xl border border-slate-100 p-3 transition hover:border-slate-200 hover:bg-slate-50">
                     <span className={`mt-1.5 size-2 shrink-0 rounded-full ${late ? "bg-red-500" : "bg-indigo-500"}`} aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-slate-900">{t.title}</p>
@@ -355,7 +355,7 @@ export default async function OverviewPage() {
                         {t.candidate ? <Link className="link" href={`/candidates/${t.candidate.id}`}>{t.candidate.full_name}</Link> : null}
                       </p>
                     </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
+                    <div className="ml-5 flex w-full items-center gap-2 sm:ml-0 sm:w-auto sm:shrink-0 sm:flex-col sm:items-end sm:gap-1">
                       <PriorityBadge priority={t.priority} />
                       <span className={`text-xs ${late ? "font-medium text-red-600" : "text-slate-500"}`}>
                         {late ? "Overdue · " : ""}

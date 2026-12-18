@@ -119,6 +119,32 @@ body {
     radial-gradient(900px 360px at 90% -160px, rgb(168 85 247 / 0.12), transparent 70%);
 }
 
+/* Phone-friendly defaults */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Grid items may shrink below their content width, so a wide table or long
+     word inside a card scrolls inside it instead of widening the whole page. */
+  .grid > * {
+    min-width: 0;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* iPhone Safari zooms the page into any field under 16px when it is tapped.
+   Keep fields at 16px on phones (unlayered, so it wins over text-xs/text-sm). */
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 ::selection {
   background: rgb(99 102 241 / 0.25);
 }

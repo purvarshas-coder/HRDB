@@ -18,13 +18,13 @@ export function PageHeader({
   back?: { href: string; label: string };
 }) {
   return (
-    <div className="mb-7 animate-fade-up">
+    <div className="mb-5 animate-fade-up sm:mb-7">
       {back ? (
         <Link href={back.href} className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition hover:text-slate-900">
           <ArrowLeft className="size-4" aria-hidden /> {back.label}
         </Link>
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           {eyebrow ? <p className="mb-1 text-xs font-semibold tracking-wider text-indigo-600 uppercase">{eyebrow}</p> : null}
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-[28px]">{title}</h1>
@@ -43,7 +43,7 @@ export function Card({
   actions,
   children,
   className = "",
-  bodyClassName = "p-5",
+  bodyClassName = "p-4 sm:p-5",
 }: {
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -56,16 +56,16 @@ export function Card({
   return (
     <section className={`card min-w-0 ${className}`}>
       {title ? (
-        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-1">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-4 pb-1 sm:px-5">
+          <div className="flex min-w-0 flex-1 basis-48 items-center gap-2.5">
             {Icon ? (
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
                 <Icon className="size-4" aria-hidden />
               </span>
             ) : null}
             <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-semibold text-slate-900">{title}</h2>
-              {subtitle ? <p className="truncate text-xs text-slate-500">{subtitle}</p> : null}
+              <h2 className="text-[15px] leading-snug font-semibold text-slate-900 sm:truncate">{title}</h2>
+              {subtitle ? <p className="text-xs text-slate-500 sm:truncate">{subtitle}</p> : null}
             </div>
           </div>
           {actions}
@@ -107,16 +107,16 @@ export function StatCard({
   alert?: boolean;
 }) {
   const body = (
-    <div className={`card group relative h-full overflow-hidden p-4 transition duration-200 ${href ? "hover:-translate-y-0.5 hover:shadow-lift" : ""}`}>
+    <div className={`card group relative h-full overflow-hidden p-3.5 sm:p-4 transition duration-200 ${href ? "hover:-translate-y-0.5 hover:shadow-lift" : ""}`}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[13px] font-medium text-slate-500">{label}</p>
+        <p className="text-[13px] leading-snug font-medium text-slate-500">{label}</p>
         {Icon ? (
-          <span className={`flex size-8 items-center justify-center rounded-lg ${STAT_TONES[tone]}`}>
+          <span className={`flex size-7 shrink-0 items-center justify-center rounded-lg sm:size-8 ${STAT_TONES[tone]}`}>
             <Icon className="size-4" aria-hidden />
           </span>
         ) : null}
       </div>
-      <p className={`mt-1 text-[28px] leading-tight font-semibold tracking-tight tabular-nums ${alert ? "text-amber-700" : "text-slate-900"}`}>{value}</p>
+      <p className={`mt-1 text-2xl leading-tight sm:text-[28px] font-semibold tracking-tight tabular-nums ${alert ? "text-amber-700" : "text-slate-900"}`}>{value}</p>
       {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
       {trend ? <div className="mt-3">{trend}</div> : null}
     </div>
@@ -289,13 +289,13 @@ export function PhaseNotice({ phase, children }: { phase: number; children: Reac
 /** Pill-style link group used for filters and view switches. */
 export function Segmented({ items, label }: { items: { href: string; label: ReactNode; active: boolean }[]; label: string }) {
   return (
-    <nav aria-label={label} className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+    <nav aria-label={label} className="scroll-thin inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
       {items.map((it) => (
         <Link
           key={it.href}
           href={it.href}
           aria-current={it.active ? "page" : undefined}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition ${
             it.active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"
           }`}
         >

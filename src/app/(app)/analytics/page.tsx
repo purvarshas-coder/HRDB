@@ -64,7 +64,7 @@ export default async function AnalyticsPage() {
     <>
       <PageHeader eyebrow="Insights" title="Analytics" description={`Live figures from ${apps.length} application${apps.length === 1 ? "" : "s"} across ${jobs.length} vacanc${jobs.length === 1 ? "y" : "ies"}.`} />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Applications" value={apps.length} hint={`${active.length} still active`} icon={Inbox} />
         <StatCard label="Shortlist rate" value={pct(reachedShortlist, active.length)} hint="Active candidates past review" icon={Target} tone="violet" />
         <StatCard label="Offer stage or later" value={reachedOffer} hint={`${joined} joined`} icon={CircleCheckBig} tone="emerald" />

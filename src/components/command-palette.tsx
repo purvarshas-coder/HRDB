@@ -110,7 +110,7 @@ export function CommandPalette({ canCreate }: { canCreate: boolean }) {
             className="h-14 flex-1 bg-transparent text-[15px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
             aria-label="Command"
           />
-          <kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-500">Esc</kbd>
+          <kbd className="hidden rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-500 sm:inline">Esc</kbd>
         </div>
         <ul className="scroll-thin max-h-[50vh] overflow-y-auto p-2" role="listbox">
           {commands.length === 0 ? <li className="px-3 py-6 text-center text-sm text-slate-500">No matches</li> : null}
