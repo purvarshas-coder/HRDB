@@ -187,6 +187,14 @@ body {
   @apply chip bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900;
 }
 
+/* Sideways-scrolling rows on phones (channel tiles, source tabs) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Thin scrollbars for boards and tables */
 .scroll-thin {
   scrollbar-width: thin;

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Briefcase, Globe, Inbox, Link2, Mail, MailOpen, Network, PenLine, Plug, UserPlus, UserSearch } from "lucide-react";
+import { Briefcase, ChevronRight, Globe, Inbox, Link2, Mail, MailOpen, Network, Paperclip, PenLine, Plug, UserPlus, UserSearch } from "lucide-react";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Segmented, StageBadge } from "@/components/ui";
 import { outlookConfig } from "@/lib/outlook/signin";
 import { formatDateTime, olderThan } from "@/lib/format";
@@ -26,6 +26,8 @@ const INBOUND_TONE: Record<InboundStatus, "blue" | "green" | "amber" | "slate" |
   ignored: "slate",
   failed: "red",
 };
+/** Leads shown before "Show more", to keep the page short on phones. */
+const FIRST = 8;
 const FILTERS = { all: "All", needs_review: "Needs review", processed: "Processed", ignored: "Ignored" } as const;
 
 /** Each source gets its own space. "Manual" covers everything added by hand. */
@@ -151,27 +153,90 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
     return { tone: "off", text: i.status === "not_connected" ? `Not connected · Phase ${i.planned_phase}` : i.status.replace("_", " ") };
   };
 
+  const renderLead = (m: InboundRow) => {
+    const t = tabOf(m.source);
+    const Icon = SOURCE_TABS[t].icon;
+    const via = m.provider === "careers_page" && m.source !== "careers_page" ? " via careers page" : m.provider === "manual" ? " · added by hand" : m.provider === "outlook" && m.source !== "outlook" ? " by email" : "";
+    const actions = canMove
+      ? [
+          !m.job && m.candidate && m.status !== "ignored" ? <LinkLead key="link" id={m.id} jobs={openJobs ?? []} current={null} /> : null,
+          m.status === "needs_review" || m.status === "new" ? <LeadStatusButton key="ignore" id={m.id} to="ignored" label="Ignore" /> : null,
+          m.status === "failed" || m.status === "ignored" ? <LeadStatusButton key="restore" id={m.id} to="new" label={m.status === "failed" ? "Retry" : "Restore"} /> : null,
+        ].filter(Boolean)
+      : [];
+    return (
+      <li key={m.id} className={`flex gap-3 px-4 py-3.5 sm:rounded-xl sm:px-3 ${m.status === "ignored" ? "opacity-70" : ""}`}>
+        <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${SOURCE_TONE[t]}`}>
+          <Icon className="size-4" aria-hidden />
+          <span className="sr-only">{RECORD_SOURCES[m.source]}</span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              {m.candidate ? (
+                <Link href={`/candidates/${m.candidate.id}`} className="block truncate text-sm font-semibold text-slate-900 hover:text-indigo-700">{m.candidate.full_name}</Link>
+              ) : (
+                <span className="block truncate text-sm font-semibold text-slate-900">{m.from_name ?? m.from_email ?? "Unknown sender"}</span>
+              )}
+              <p className="truncate text-xs text-slate-500">
+                {RECORD_SOURCES[m.source]}
+                {via} · {formatDateTime(m.received_at)}
+              </p>
+            </div>
+            <Badge tone={INBOUND_TONE[m.status]}>{INBOUND_STATUSES[m.status]}</Badge>
+          </div>
+          <p className="mt-1.5 line-clamp-2 text-[13px] leading-snug text-slate-700">{m.subject ?? "(no subject)"}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            {m.job ? (
+              <Link href={`/jobs/${m.job.id}`} className="inline-flex max-w-full items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700 hover:bg-indigo-100">
+                <Briefcase className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{m.job.title}</span>
+              </Link>
+            ) : (
+              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-500">No vacancy yet</span>
+            )}
+            {m.attachment_names.map((a) => (
+              <span key={a} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                <Paperclip className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{a}</span>
+              </span>
+            ))}
+          </div>
+          {m.status_note ? (
+            <p className={`mt-1.5 text-xs ${m.status === "failed" ? "text-red-700" : m.status === "needs_review" ? "text-amber-800" : "text-slate-500"}`}>{m.status_note}</p>
+          ) : null}
+          {m.job_match_reason || (m.provider === "outlook" && m.intake_reason) ? (
+            <p className="mt-1 hidden text-xs text-slate-400 sm:block">
+              {[m.job_match_reason, m.provider === "outlook" && m.intake_reason ? `Picked up because: ${m.intake_reason}` : null].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
+          {actions.length ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <>
       <PageHeader
         title="Incoming Leads"
         eyebrow="Hiring"
-        description="Applications from LinkedIn, Outlook email, the careers page, job portals and manual entry, each in its own space and linked to the right vacancy where possible."
+        description="Applications from LinkedIn, Outlook, the careers page, job portals and manual entry, linked to the right vacancy where possible."
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="no-scrollbar -mx-4 mb-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mb-6 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
         {intake.map((i) => {
           const st = channelState(i);
           const on = st.tone === "on";
           const err = st.tone === "err";
           return (
-            <Link key={i.provider} href={i.provider === "careers_page" ? "/careers" : i.provider === "linkedin" ? "/leads?source=linkedin" : i.provider === "outlook" ? "/leads?source=outlook" : "/settings#integrations"} className="card flex min-w-0 items-start gap-3 px-3 py-3 transition hover:shadow-lift sm:items-center sm:px-4">
+            <Link key={i.provider} href={i.provider === "careers_page" ? "/careers" : i.provider === "linkedin" ? "/leads?source=linkedin" : i.provider === "outlook" ? "/leads?source=outlook" : "/settings#integrations"} className="card flex w-60 shrink-0 snap-start items-center gap-3 px-3.5 py-3 transition hover:shadow-lift sm:w-auto sm:min-w-0 sm:px-4">
               <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${on ? "bg-emerald-50 text-emerald-700" : err ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-500"}`}>
                 {i.provider === "outlook" ? <Mail className="size-4" aria-hidden /> : i.provider === "careers_page" ? <Globe className="size-4" aria-hidden /> : <Plug className="size-4" aria-hidden />}
               </span>
               <div className="min-w-0">
-                <p className="text-sm leading-snug font-medium text-slate-900 sm:truncate">{i.display_name}</p>
-                <p className={`text-xs leading-snug sm:truncate ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>{st.text}</p>
+                <p className="truncate text-sm font-medium text-slate-900">{i.display_name}</p>
+                <p className={`line-clamp-2 text-xs leading-snug sm:line-clamp-1 ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>{st.text}</p>
               </div>
             </Link>
           );
@@ -180,7 +245,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
 
 
       {seesInbox ? (
-        <nav aria-label="Lead source" className="mb-4 flex flex-wrap gap-2">
+        <nav aria-label="Lead source" className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
           {(Object.entries(SOURCE_TABS) as [SourceTab, (typeof SOURCE_TABS)[SourceTab]][]).map(([k, t]) => {
             const active = tab === k;
             const Icon = t.icon;
@@ -189,7 +254,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
                 key={k}
                 href={href({ source: k, view: "all" })}
                 aria-current={active ? "page" : undefined}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium whitespace-nowrap transition sm:rounded-xl sm:py-2 ${
                   active ? "border-indigo-300 bg-indigo-50 text-indigo-900 shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
                 }`}
               >
@@ -245,51 +310,19 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
                   : "Careers-page applications appear here. Outlook emails will too, once the mailbox is connected in Settings."}
             </EmptyState>
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {inbox.map((m) => (
-                <li key={m.id} className="flex flex-wrap items-start gap-3 py-3 text-sm">
-                  {(() => {
-                    const t = tabOf(m.source);
-                    const Icon = SOURCE_TABS[t].icon;
-                    return (
-                      <span className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${SOURCE_TONE[t]}`}>
-                        <Icon className="size-4" aria-hidden />
-                        <span className="sr-only">{RECORD_SOURCES[m.source]}</span>
-                      </span>
-                    );
-                  })()}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {m.candidate ? (
-                        <Link href={`/candidates/${m.candidate.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{m.candidate.full_name}</Link>
-                      ) : (
-                        <span className="font-medium text-slate-900">{m.from_name ?? m.from_email ?? "Unknown sender"}</span>
-                      )}
-                      <Badge tone={INBOUND_TONE[m.status]}>{INBOUND_STATUSES[m.status]}</Badge>
-                      <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${SOURCE_TONE[tabOf(m.source)]}`}>
-                        {RECORD_SOURCES[m.source]}
-                        {m.provider === "careers_page" && m.source !== "careers_page" ? " · via careers page" : m.provider === "manual" ? " · added by hand" : m.provider === "outlook" && m.source !== "outlook" ? " · by email" : ""}
-                      </span>
-                      <span className="text-xs text-slate-400">{formatDateTime(m.received_at)}</span>
-                    </div>
-                    <p className="truncate text-slate-700">{m.subject ?? "(no subject)"}</p>
-                    <p className="text-xs text-slate-500">
-                      {m.job ? <>Vacancy: <Link href={`/jobs/${m.job.id}`} className="link">{m.job.title}</Link> · {m.job_match_reason}</> : m.job_match_reason ?? "Not linked to a vacancy yet"}
-                      {m.attachment_names.length ? ` · ${m.attachment_names.join(", ")}` : ""}
-                    </p>
-                    {m.status_note ? <p className="text-xs text-slate-500">{m.status_note}</p> : null}
-                    {m.provider === "outlook" && m.intake_reason ? <p className="text-xs text-slate-400">Picked up because: {m.intake_reason}</p> : null}
-                  </div>
-                  {canMove ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!m.job && m.candidate && m.status !== "ignored" ? <LinkLead id={m.id} jobs={openJobs ?? []} current={null} /> : null}
-                      {m.status === "needs_review" || m.status === "new" ? <LeadStatusButton id={m.id} to="ignored" label="Ignore" /> : null}
-                      {m.status === "failed" || m.status === "ignored" ? <LeadStatusButton id={m.id} to="new" label={m.status === "failed" ? "Retry" : "Restore"} /> : null}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
+            <>
+            <ul className="-mx-4 divide-y divide-slate-100 sm:mx-0">
+              {inbox.slice(0, FIRST).map(renderLead)}
             </ul>
+            {inbox.length > FIRST ? (
+              <details className="group">
+                <summary className="-mx-4 flex cursor-pointer list-none items-center justify-center gap-1 border-t border-slate-100 px-4 pt-3 text-sm font-medium text-indigo-700 group-open:hidden sm:mx-0">
+                  Show {inbox.length - FIRST} more <ChevronRight className="size-4 rotate-90" aria-hidden />
+                </summary>
+                <ul className="-mx-4 divide-y divide-slate-100 border-t border-slate-100 sm:mx-0">{inbox.slice(FIRST).map(renderLead)}</ul>
+              </details>
+            ) : null}
+            </>
           )}
         </Card>
       ) : null}
@@ -299,23 +332,40 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
           <EmptyState title="No applications waiting for review" icon={Inbox}>New applications appear here first.</EmptyState>
         ) : (
           <>
-          <ul className="divide-y divide-slate-100 sm:hidden">
+          <ul className="-mx-4 divide-y divide-slate-100 sm:hidden">
             {rows.map((r) => (
-              <li key={r.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+              <li key={r.id} className="px-4 py-3.5">
                 <div className="flex items-start gap-3">
-                  <Avatar name={r.candidate?.full_name} size="sm" />
+                  <Avatar name={r.candidate?.full_name} />
                   <div className="min-w-0 flex-1">
-                    {r.candidate ? <Link href={`/candidates/${r.candidate.id}`} className="text-sm font-medium text-slate-900 hover:text-indigo-700">{r.candidate.full_name}</Link> : null}
-                    <p className="text-xs text-slate-500">
+                    <div className="flex items-start justify-between gap-2">
+                      {r.candidate ? (
+                        <Link href={`/candidates/${r.candidate.id}`} className="min-w-0 truncate text-sm font-semibold text-slate-900 hover:text-indigo-700">{r.candidate.full_name}</Link>
+                      ) : <span />}
+                      <StageBadge stage={r.stage} />
+                    </div>
+                    <p className="line-clamp-2 text-xs text-slate-500">
                       {[r.candidate?.current_title, r.candidate?.location, r.candidate?.total_experience_years != null ? `${r.candidate.total_experience_years} yrs` : null].filter(Boolean).join(" · ")}
                     </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                      {r.job ? (
+                        <Link href={`/jobs/${r.job.id}`} className="inline-flex max-w-full items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700">
+                          <Briefcase className="size-3 shrink-0" aria-hidden />
+                          <span className="truncate">{r.job.title}</span>
+                        </Link>
+                      ) : null}
+                      <span className="text-slate-500">{RECORD_SOURCES[r.source]} · {formatDate(r.applied_at)}</span>
+                    </div>
+                    {canMove ? (
+                      <details className="group mt-2">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-indigo-700">
+                          <ChevronRight className="size-3.5 transition group-open:rotate-90" aria-hidden /> Move to another stage
+                        </summary>
+                        <div className="mt-2"><StageMover applicationId={r.id} stage={r.stage} /></div>
+                      </details>
+                    ) : null}
                   </div>
-                  <StageBadge stage={r.stage} />
                 </div>
-                <p className="pl-10 text-xs text-slate-500">
-                  {r.job ? <Link href={`/jobs/${r.job.id}`} className="link">{r.job.title}</Link> : "No vacancy"} · {RECORD_SOURCES[r.source]} · {formatDate(r.applied_at)}
-                </p>
-                {canMove ? <div className="pl-10"><StageMover applicationId={r.id} stage={r.stage} /></div> : null}
               </li>
             ))}
           </ul>
@@ -346,8 +396,8 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
                       </div>
                     </td>
                     <td className="py-3 pr-4">{r.job ? <Link href={`/jobs/${r.job.id}`} className="link">{r.job.title}</Link> : "—"}</td>
-                    <td className="py-3 pr-4 text-slate-700">{RECORD_SOURCES[r.source]}</td>
-                    <td className="py-3 pr-4 text-slate-500">{formatDate(r.applied_at)}</td>
+                    <td className="py-3 pr-4 whitespace-nowrap text-slate-700">{RECORD_SOURCES[r.source]}</td>
+                    <td className="py-3 pr-4 whitespace-nowrap text-slate-500">{formatDate(r.applied_at)}</td>
                     <td className="py-3 pr-4"><StageBadge stage={r.stage} /></td>
                     {canMove ? <td className="w-64 py-3"><StageMover applicationId={r.id} stage={r.stage} /></td> : null}
                   </tr>
@@ -369,11 +419,11 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
               {unassigned.map((c) => (
                 <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm">
                   <Avatar name={c.full_name} size="sm" />
-                  <span className="block min-w-0 flex-1 truncate">
-                    <Link href={`/candidates/${c.id}`} className="font-medium text-slate-900 hover:text-indigo-700">{c.full_name}</Link>
-                    <span className="text-slate-500"> · {c.current_title ?? "—"} · {RECORD_SOURCES[c.source]} · {formatDate(c.created_at)}</span>
+                  <span className="block min-w-0 flex-1">
+                    <Link href={`/candidates/${c.id}`} className="block truncate font-medium text-slate-900 hover:text-indigo-700">{c.full_name}</Link>
+                    <span className="block truncate text-xs text-slate-500">{c.current_title ?? "—"} · {RECORD_SOURCES[c.source]} · {formatDate(c.created_at)}</span>
                   </span>
-                  <Link href={`/candidates/${c.id}`} className="btn-secondary px-2.5 py-1 text-xs"><Link2 className="size-3.5" aria-hidden /> Link to vacancy</Link>
+                  <Link href={`/candidates/${c.id}`} className="btn-secondary shrink-0 px-2.5 py-1 text-xs"><Link2 className="size-3.5" aria-hidden /> Link<span className="hidden sm:inline"> to vacancy</span></Link>
                 </li>
               ))}
             </ul>
