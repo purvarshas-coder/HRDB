@@ -62,7 +62,7 @@ export function ResumeUpload({ candidateId }: { candidateId: string }) {
           id="doc-file"
           type="file"
           accept={ACCEPTED_UPLOAD_TYPES}
-          className="input min-w-0 flex-1 file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:text-sm"
+          className="input min-w-0 flex-1 basis-full sm:basis-0 file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:text-sm"
         />
         <button type="button" onClick={upload} className="btn-secondary" disabled={pending}>
           {pending ? step ?? "Uploading…" : "Upload"}

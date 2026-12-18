@@ -165,13 +165,13 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
           const on = st.tone === "on";
           const err = st.tone === "err";
           return (
-            <Link key={i.provider} href={i.provider === "careers_page" ? "/careers" : i.provider === "linkedin" ? "/leads?source=linkedin" : i.provider === "outlook" ? "/leads?source=outlook" : "/settings#integrations"} className="card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:shadow-lift">
+            <Link key={i.provider} href={i.provider === "careers_page" ? "/careers" : i.provider === "linkedin" ? "/leads?source=linkedin" : i.provider === "outlook" ? "/leads?source=outlook" : "/settings#integrations"} className="card flex min-w-0 items-start gap-3 px-3 py-3 transition hover:shadow-lift sm:items-center sm:px-4">
               <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${on ? "bg-emerald-50 text-emerald-700" : err ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-500"}`}>
                 {i.provider === "outlook" ? <Mail className="size-4" aria-hidden /> : i.provider === "careers_page" ? <Globe className="size-4" aria-hidden /> : <Plug className="size-4" aria-hidden />}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-slate-900">{i.display_name}</p>
-                <p className={`truncate text-xs ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>{st.text}</p>
+                <p className="text-sm leading-snug font-medium text-slate-900 sm:truncate">{i.display_name}</p>
+                <p className={`text-xs leading-snug sm:truncate ${on ? "text-emerald-700" : err ? "text-red-700" : "text-slate-500"}`}>{st.text}</p>
               </div>
             </Link>
           );
@@ -203,10 +203,10 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
       ) : null}
 
       {canMove ? (
-        <details className="card mb-6 px-5 py-4" open={tab === "manual" || tab === "linkedin"}>
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-slate-900">
-            <UserPlus className="size-4 text-indigo-600" aria-hidden /> Quick add a lead
-            <span className="font-normal text-slate-500">· paste a LinkedIn or WhatsApp message, or drop a resume</span>
+        <details className="card mb-6 px-4 py-4 sm:px-5" open={tab === "manual" || tab === "linkedin"}>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-slate-900">
+            <span className="inline-flex items-center gap-2"><UserPlus className="size-4 text-indigo-600" aria-hidden /> Quick add a lead</span>
+            <span className="font-normal text-slate-500"><span className="hidden sm:inline">· </span>paste a LinkedIn or WhatsApp message, or drop a resume</span>
           </summary>
           <div className="mt-4">
             <QuickAdd jobs={openJobs ?? []} aiOn={aiEnabled()} defaultSource={tab === "manual" ? "whatsapp" : "linkedin"} />
@@ -298,7 +298,28 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
         {rows.length === 0 ? (
           <EmptyState title="No applications waiting for review" icon={Inbox}>New applications appear here first.</EmptyState>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y divide-slate-100 sm:hidden">
+            {rows.map((r) => (
+              <li key={r.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                <div className="flex items-start gap-3">
+                  <Avatar name={r.candidate?.full_name} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    {r.candidate ? <Link href={`/candidates/${r.candidate.id}`} className="text-sm font-medium text-slate-900 hover:text-indigo-700">{r.candidate.full_name}</Link> : null}
+                    <p className="text-xs text-slate-500">
+                      {[r.candidate?.current_title, r.candidate?.location, r.candidate?.total_experience_years != null ? `${r.candidate.total_experience_years} yrs` : null].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <StageBadge stage={r.stage} />
+                </div>
+                <p className="pl-10 text-xs text-slate-500">
+                  {r.job ? <Link href={`/jobs/${r.job.id}`} className="link">{r.job.title}</Link> : "No vacancy"} · {RECORD_SOURCES[r.source]} · {formatDate(r.applied_at)}
+                </p>
+                {canMove ? <div className="pl-10"><StageMover applicationId={r.id} stage={r.stage} /></div> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="min-w-full text-sm">
               <thead className="border-b border-slate-100 text-left text-xs font-medium text-slate-500">
                 <tr>
@@ -334,6 +355,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
 
