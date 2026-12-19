@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentProfile } from "@/lib/auth";
-import { Megaphone, Sparkles, Briefcase, CalendarDays, ClipboardList, IndianRupee, Kanban, ListTodo, MapPin, Pencil, TriangleExclamationPoint, UserPlus, Users } from "lucide-react";
+import { FileUp, Megaphone, Share2, Sparkles, Briefcase, CalendarDays, ClipboardList, IndianRupee, Kanban, ListTodo, MapPin, Pencil, TriangleExclamationPoint, UserPlus, Users } from "lucide-react";
 import { Avatar, Badge, Callout, Card, DefinitionList, EmptyState, JobStatusBadge, PageHeader, PriorityBadge, StageBadge } from "@/components/ui";
 import { PipelineBoard, type BoardApp } from "@/components/pipeline-board";
 import { StackedBar } from "@/components/charts";
@@ -28,6 +28,10 @@ import {
 } from "@/lib/constants";
 import type { Job, Profile, Task } from "@/lib/types";
 import { setJobStatus, setJobTeam } from "../actions";
+import { siteOrigin } from "@/lib/site";
+import { isPast } from "@/lib/format";
+import { LinkedInPanel } from "@/components/vacancy/linkedin-panel";
+import { VacancyResumeDrop } from "@/components/vacancy/resume-drop";
 
 export const metadata: Metadata = { title: "Vacancy" };
 // AI reading and matching run in server actions on this page and can take a while.
@@ -100,6 +104,17 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const suggestions = ((matchRows ?? []) as MatchRow[]).filter((m) => !inPipelineIds.has(m.candidate_id));
   const { data: postRows } = await supabase.from("job_postings").select("id, channel, platform_name, status, external_url").eq("job_id", id);
   const posts = postRows ?? [];
+
+  // LinkedIn post (draft → approve → post) and resume intake on this page.
+  const [{ data: liPost }, { data: liRow }, { count: waitingCount }] = await Promise.all([
+    supabase.from("job_postings").select("id, status, body, external_url, last_error, is_paid").eq("job_id", id).eq("channel", "linkedin").maybeSingle(),
+    supabase.from("integrations").select("status, config").eq("provider", "linkedin").maybeSingle(),
+    supabase.from("inbound_messages").select("id", { count: "exact", head: true }).eq("job_id", id).eq("provider", "careers_page").eq("status", "new").lt("attempts", 3),
+  ]);
+  const liConfig = (liRow?.config ?? {}) as { member_name?: string; expires_at?: string };
+  const linkedin =
+    liRow?.status === "connected" && liConfig.expires_at ? { name: liConfig.member_name ?? null, expired: isPast(liConfig.expires_at) } : null;
+  const applyUrl = `${await siteOrigin()}/careers/${job.reference_code}?src=linkedin`;
   const groups = groupCounts(applications.map((a) => a.stage));
   const facts = [
     { icon: MapPin, label: [job.location, job.work_arrangement ? WORK_ARRANGEMENTS[job.work_arrangement] : null].filter(Boolean).join(" · ") || "Location not set" },
@@ -163,6 +178,46 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
         ))}
       </div>
 
+      {isRecruiter ? (
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <Card title="Post on LinkedIn" subtitle="Draft, approve, then post with the apply link" icon={Share2}>
+            <LinkedInPanel
+              key={`${liPost?.id ?? "none"}-${liPost?.status ?? ""}`}
+              jobId={id}
+              post={liPost ?? null}
+              isOwner={profile.role === "owner"}
+              jobOpen={job.status === "open"}
+              linkedin={linkedin}
+              applyUrl={applyUrl}
+              aiOn={aiEnabled()}
+            />
+          </Card>
+          <Card title="Upload resumes for this vacancy" subtitle="AI reads each one into the Talent Database" icon={FileUp}>
+            <VacancyResumeDrop jobId={id} aiOn={aiEnabled()} waiting={waitingCount ?? 0} />
+          </Card>
+        </div>
+      ) : null}
+
+      <Card
+        title={`Compare with resumes in the database${suggestions.length ? ` (${suggestions.length})` : ""}`}
+        subtitle="Existing candidates who fit this vacancy, before you advertise"
+        icon={Sparkles}
+        className="mb-6"
+        actions={isRecruiter ? <FindMatchesButton jobId={id} again={suggestions.length > 0} /> : null}
+      >
+        {suggestions.length ? (
+          <div className="space-y-3">
+            <MatchList matches={suggestions} showAdd={isRecruiter} inPipeline={inPipelineIds} />
+            <MatchDisclaimer />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Search stored candidates before paying for advertising.{" "}
+            {aiEnabled() ? "The best keyword matches are reviewed by AI, with reasons." : "AI is off, so candidates are compared by keywords, experience, location and budget."}
+          </p>
+        )}
+      </Card>
+
       <Card
         title="Pipeline"
         subtitle={`${applications.length} candidate${applications.length === 1 ? "" : "s"} · ${closed.length} on hold or closed`}
@@ -197,24 +252,6 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
         ) : null}
       </Card>
 
-      <Card
-        title={`Suggested from the Talent Database${suggestions.length ? ` (${suggestions.length})` : ""}`}
-        icon={Sparkles}
-        className="mb-6"
-        actions={isRecruiter ? <FindMatchesButton jobId={id} again={suggestions.length > 0} /> : null}
-      >
-        {suggestions.length ? (
-          <div className="space-y-3">
-            <MatchList matches={suggestions} showAdd={isRecruiter} inPipeline={inPipelineIds} />
-            <MatchDisclaimer />
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500">
-            Search stored candidates before paying for advertising.{" "}
-            {aiEnabled() ? "The best keyword matches are reviewed by AI, with reasons." : "AI is off, so candidates are compared by keywords, experience, location and budget."}
-          </p>
-        )}
-      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
