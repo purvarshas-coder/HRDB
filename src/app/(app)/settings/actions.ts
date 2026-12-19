@@ -41,6 +41,8 @@ export async function updateWorkspaceSettings(_prev: FormState, fd: FormData): P
       company_name: text(fd, "company_name")?.slice(0, 120) ?? null,
       careers_intro: text(fd, "careers_intro")?.slice(0, 600) ?? null,
       free_posts_preapproved: fd.get("free_posts_preapproved") === "on",
+      follow_up_after_days: Math.min(Math.max(Number(fd.get("follow_up_after_days")) || 3, 1), 30),
+      feedback_due_hours: Math.min(Math.max(Number(fd.get("feedback_due_hours")) || 24, 1), 168),
       updated_by: profile.id,
     })
     .eq("singleton", true)

@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type NavItem = { href: string; label: string; icon: LucideIcon; phase?: number; badge?: "tasks" | "leads" | "approvals" };
+export type NavItem = { href: string; label: string; icon: LucideIcon; phase?: number; badge?: "tasks" | "leads" | "approvals" | "followUps" | "interviews" };
 export type NavGroup = { label: string; items: NavItem[] };
 
 // Sections from the product brief (section 2). Items with a phase number are
@@ -34,10 +34,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/jobs", label: "Jobs / Vacancies", icon: Briefcase },
       { href: "/leads", label: "Incoming Leads", icon: Inbox, badge: "leads" },
       { href: "/candidates", label: "Talent Database", icon: Users },
-      { href: "/follow-ups", label: "Follow-ups", icon: Repeat, phase: 4 },
-      { href: "/interviews", label: "Interviews", icon: CalendarClock, phase: 4 },
+      { href: "/follow-ups", label: "Follow-ups", icon: Repeat, badge: "followUps" },
+      { href: "/interviews", label: "Interviews", icon: CalendarClock, badge: "interviews" },
       { href: "/offers", label: "Offers & Joining", icon: Handshake, phase: 5 },
-      { href: "/communications", label: "Communications", icon: MessagesSquare, phase: 4 },
+      { href: "/communications", label: "Communications", icon: MessagesSquare },
     ],
   },
   {

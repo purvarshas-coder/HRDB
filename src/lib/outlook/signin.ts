@@ -16,6 +16,18 @@ import { appOnlyConfig, GraphError, type OutlookConfig } from "./graph";
  */
 
 export const SIGNIN_SCOPES = ["openid", "profile", "email", "offline_access", "User.Read", "Mail.Read"];
+/**
+ * Asked for only when the Owner turns on sending and the calendar (Phase 4):
+ * send the messages a recruiter reviewed, and create, move or cancel
+ * interview events. Nothing is ever sent without a person pressing Send.
+ */
+export const SEND_SCOPES = ["Mail.Send", "Calendars.ReadWrite"];
+
+/** What a saved grant allows, from the scopes Microsoft returned. */
+export function grantAllows(scopes: string | null | undefined) {
+  const s = (scopes ?? "").toLowerCase();
+  return { send: /\bmail\.send\b/.test(s), calendar: /\bcalendars\.readwrite\b/.test(s) };
+}
 const LABEL = "hrdb-outlook-token";
 
 export function signinClient() {
@@ -29,13 +41,13 @@ export function outlookRedirectUri(origin: string) {
   return `${origin}/auth/microsoft/callback`;
 }
 
-export function signinUrl(clientId: string, authority: string, redirectUri: string, state: string, challenge: string) {
+export function signinUrl(clientId: string, authority: string, redirectUri: string, state: string, challenge: string, extended = false) {
   const u = new URL(`https://login.microsoftonline.com/${encodeURIComponent(authority)}/oauth2/v2.0/authorize`);
   u.searchParams.set("client_id", clientId);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_mode", "query");
-  u.searchParams.set("scope", SIGNIN_SCOPES.join(" "));
+  u.searchParams.set("scope", (extended ? [...SIGNIN_SCOPES, ...SEND_SCOPES] : SIGNIN_SCOPES).join(" "));
   u.searchParams.set("state", state);
   u.searchParams.set("code_challenge", challenge);
   u.searchParams.set("code_challenge_method", "S256");
@@ -57,13 +69,13 @@ function tokenError(body: TokenResponse, status: number) {
   return new GraphError(`Microsoft sign-in failed: ${d.split("\r\n")[0].slice(0, 200)}`, "other");
 }
 
-async function tokenRequest(params: Record<string, string>) {
+async function tokenRequest(params: Record<string, string>, scopes: string[] = SIGNIN_SCOPES) {
   const c = signinClient();
   if (!c) throw new GraphError("Outlook sign-in is not set up: add MS_GRAPH_CLIENT_ID and MS_GRAPH_CLIENT_SECRET.", "config");
   const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.authority)}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, scope: SIGNIN_SCOPES.join(" "), ...params }),
+    body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, scope: scopes.join(" "), ...params }),
     cache: "no-store",
   });
   const body = (await res.json().catch(() => ({}))) as TokenResponse;
@@ -71,8 +83,8 @@ async function tokenRequest(params: Record<string, string>) {
   return { accessToken: body.access_token, refreshToken: body.refresh_token ?? null, expiresIn: body.expires_in ?? 3600, scopes: body.scope ?? null };
 }
 
-export function exchangeCode(code: string, redirectUri: string, verifier: string) {
-  return tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier });
+export function exchangeCode(code: string, redirectUri: string, verifier: string, extended = false) {
+  return tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier }, extended ? [...SIGNIN_SCOPES, ...SEND_SCOPES] : SIGNIN_SCOPES);
 }
 
 export async function fetchAccount(accessToken: string) {
@@ -109,18 +121,23 @@ let cachedAccess: { forToken: string; token: string; expires: number } | null = 
 export async function outlookConfig(supabase: Rpc): Promise<OutlookConfig | null> {
   if (signinClient()) {
     const { data } = await supabase.rpc("outlook_access");
-    const row = (Array.isArray(data) ? data[0] : null) as { account_email: string; account_name: string | null; token_ciphertext: string } | null;
+    const row = (Array.isArray(data) ? data[0] : null) as { account_email: string; account_name: string | null; token_ciphertext: string; scopes?: string | null } | null;
     if (row) {
       let current = row.token_ciphertext;
+      const allows = grantAllows(row.scopes);
+      const scopes = [...SIGNIN_SCOPES, ...(allows.send ? ["Mail.Send"] : []), ...(allows.calendar ? ["Calendars.ReadWrite"] : [])];
       return {
         mode: "signin",
         mailbox: row.account_email,
+        accountName: row.account_name,
         base: "/me",
+        canSend: allows.send,
+        canCalendar: allows.calendar,
         getToken: async () => {
           if (cachedAccess && cachedAccess.forToken === current && cachedAccess.expires > Date.now() + 60_000) return cachedAccess.token;
           const refreshToken = openToken(current, secret(), LABEL);
           if (!refreshToken) throw new GraphError("The saved Outlook sign-in can't be read (the client secret changed?). Connect Outlook again in Settings.", "consent");
-          const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken });
+          const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken }, scopes);
           if (t.refreshToken && t.refreshToken !== refreshToken) {
             const sealed = sealRefreshToken(t.refreshToken);
             const { error } = await supabase.rpc("outlook_update_token", { p_token_ciphertext: sealed });

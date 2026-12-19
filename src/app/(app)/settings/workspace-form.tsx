@@ -5,7 +5,19 @@ import { Field, FormMessage } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { updateWorkspaceSettings } from "./actions";
 
-export function WorkspaceForm({ companyName, intro, freePreapproved }: { companyName: string; intro: string; freePreapproved: boolean }) {
+export function WorkspaceForm({
+  companyName,
+  intro,
+  freePreapproved,
+  followUpDays,
+  feedbackHours,
+}: {
+  companyName: string;
+  intro: string;
+  freePreapproved: boolean;
+  followUpDays: number;
+  feedbackHours: number;
+}) {
   const [state, action] = useActionState(updateWorkspaceSettings, undefined);
   return (
     <form action={action} className="space-y-3">
@@ -22,6 +34,14 @@ export function WorkspaceForm({ companyName, intro, freePreapproved }: { company
           Paid listings and promotions always need an approval.
         </span>
       </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Follow up after (days without a reply)" htmlFor="follow_up_after_days">
+          <input id="follow_up_after_days" name="follow_up_after_days" type="number" min={1} max={30} className="input" defaultValue={followUpDays} />
+        </Field>
+        <Field label="Interview feedback due within (hours)" htmlFor="feedback_due_hours">
+          <input id="feedback_due_hours" name="feedback_due_hours" type="number" min={1} max={168} className="input" defaultValue={feedbackHours} />
+        </Field>
+      </div>
       <FormMessage state={state} />
       <SubmitButton>Save</SubmitButton>
     </form>

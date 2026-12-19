@@ -10,7 +10,7 @@ import { AddToPipeline } from "@/components/add-to-pipeline";
 import { ResumeUpload } from "@/components/resume-upload";
 import { SubmitButton } from "@/components/submit-button";
 import { formatBytes, formatDate, formatDateTime, formatMoney } from "@/lib/format";
-import { CONSENT_STATUSES, RECORD_SOURCES, STAGE_LABELS, VALUE_SOURCES, type PipelineStage, type RecordSource } from "@/lib/constants";
+import { CONSENT_STATUSES, RECOMMENDATIONS, RECORD_SOURCES, STAGE_LABELS, VALUE_SOURCES, type PipelineStage, type RecordSource } from "@/lib/constants";
 import type { Candidate, DocumentRow, Task } from "@/lib/types";
 import { deleteCandidate } from "../actions";
 import { SourceLabel } from "@/components/intelligence/labels";
@@ -18,6 +18,7 @@ import { ParsePanel } from "@/components/intelligence/parse-panel";
 import { MatchDisclaimer, MatchList, type MatchRow } from "@/components/intelligence/match-list";
 import { FindMatchesButton } from "@/components/intelligence/find-matches-button";
 import { sourceOf } from "@/lib/resume/apply";
+import { COMM_SELECT, Timeline, type CommRow } from "@/components/timeline";
 
 export const metadata: Metadata = { title: "Candidate" };
 // AI reading and matching run in server actions on this page and can take a while.
@@ -50,7 +51,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
   const c = data as Candidate;
   const isRecruiter = profile.role === "owner" || profile.role === "recruiter";
 
-  const [{ data: apps }, { data: docs }, { data: tasks }, { data: jobs }, { data: dups }, { data: matchRows }, { data: merges }] = await Promise.all([
+  const [{ data: apps }, { data: docs }, { data: tasks }, { data: jobs }, { data: dups }, { data: matchRows }, { data: merges }, { data: commRows }, { data: ivRows }] = await Promise.all([
     supabase
       .from("applications")
       .select("id, stage, stage_reason, source, applied_at, job:jobs(id, title, status), application_stage_history(id, from_stage, to_stage, reason, changed_at)")
@@ -62,7 +63,17 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
     supabase.from("candidate_duplicates").select("id").eq("status", "open").or(`candidate_a.eq.${id},candidate_b.eq.${id}`),
     supabase.from("candidate_job_matches").select("*, job:jobs(id, title)").eq("candidate_id", id).order("score", { ascending: false }),
     supabase.from("candidate_merges").select("id, removed_snapshot, fields_taken, note, merged_at").eq("kept_id", id).order("merged_at", { ascending: false }),
+    isRecruiter || profile.role === "approver"
+      ? supabase.from("communications").select(COMM_SELECT).eq("candidate_id", id).order("occurred_at", { ascending: false }).limit(30)
+      : Promise.resolve({ data: [] }),
+    supabase
+      .from("interviews")
+      .select("id, round_name, scheduled_start, status, recommendation, application:applications!inner(candidate_id, job:jobs(title))")
+      .eq("application.candidate_id", id)
+      .order("scheduled_start", { ascending: false }),
   ]);
+  const comms = (commRows ?? []) as unknown as CommRow[];
+  const interviews = (ivRows ?? []) as unknown as { id: string; round_name: string; scheduled_start: string | null; status: string; recommendation: string | null; application: { job: { title: string } | null } | null }[];
   const matches = (matchRows ?? []) as MatchRow[];
   const L = (field: keyof Candidate) => {
     const v = c[field];
@@ -230,6 +241,12 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                         <p className="text-xs text-slate-500">{RECORD_SOURCES[a.source]} · applied {formatDate(a.applied_at)}</p>
                         <div className="mt-1.5"><StageBadge stage={a.stage} /></div>
                         {a.stage_reason ? <p className="mt-1 text-xs text-slate-500">Reason: {a.stage_reason}</p> : null}
+                        {isRecruiter && !["rejected", "withdrawn", "joined"].includes(a.stage) ? (
+                          <p className="mt-2 flex flex-wrap gap-3 text-xs">
+                            {!c.contact_opt_out ? <Link href={`/follow-ups/${a.id}`} className="link">Message</Link> : null}
+                            <Link href={`/interviews/new?application=${a.id}`} className="link">Schedule interview</Link>
+                          </p>
+                        ) : null}
                       </div>
                       {isRecruiter ? <div className="w-64"><StageMover applicationId={a.id} stage={a.stage} /></div> : null}
                     </div>
@@ -253,6 +270,39 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
                 ))}
               </ul>
             )}
+          </Card>
+
+          <Card title="Interviews" icon={CalendarClock} subtitle={interviews.length ? `${interviews.length} in total` : undefined}>
+            {interviews.length === 0 ? (
+              <p className="text-sm text-slate-500">No interviews yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {interviews.map((iv) => (
+                  <li key={iv.id}>
+                    <Link href={`/interviews/${iv.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
+                      <span>
+                        <span className="font-medium text-slate-900">{iv.round_name}</span>
+                        <span className="text-slate-500"> · {iv.application?.job?.title ?? ""} · {formatDateTime(iv.scheduled_start)}</span>
+                      </span>
+                      <span className="flex gap-1.5">
+                        <Badge tone={iv.status === "scheduled" ? "indigo" : iv.status === "completed" ? "green" : iv.status === "no_show" ? "red" : "slate"}>{iv.status.replace("_", " ")}</Badge>
+                        {iv.recommendation ? <Badge tone={RECOMMENDATIONS[iv.recommendation]?.tone ?? "slate"}>{RECOMMENDATIONS[iv.recommendation]?.label}</Badge> : null}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card
+            title="Conversation history"
+            icon={MessageCircle}
+            subtitle="Email, calls and chats, newest first"
+            actions={isRecruiter ? <Link href={`/communications?candidate=${id}`} className="link text-sm">Log a call</Link> : null}
+          >
+            {c.contact_opt_out ? <p className="mb-3 text-sm font-medium text-red-700">Opted out of contact{c.opt_out_reason ? `: ${c.opt_out_reason}` : ""}.</p> : null}
+            <Timeline rows={comms} empty="No messages recorded yet." />
           </Card>
 
           <Card title="Vacancy matches" icon={Sparkles} actions={isRecruiter ? <FindMatchesButton candidateId={id} again={matches.length > 0} /> : null}>
@@ -333,6 +383,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
             <DefinitionList
               items={[
                 { label: "Consent", value: CONSENT_STATUSES[c.consent_status as keyof typeof CONSENT_STATUSES] ?? c.consent_status },
+                { label: "Contact", value: c.contact_opt_out ? <span className="text-red-700">Opted out{c.opted_out_at ? ` ${formatDate(c.opted_out_at)}` : ""}</span> : "Can be contacted" },
                 { label: "Keep until", value: formatDate(c.retention_until) },
                 { label: "Legal basis", value: c.legal_basis ?? "—" },
                 { label: "Added", value: formatDate(c.created_at) },

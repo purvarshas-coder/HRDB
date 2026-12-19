@@ -9,12 +9,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const profile = await getCurrentProfile();
   const supabase = await createClient();
   const count = { count: "exact" as const, head: true };
-  const [tasksDue, awaiting, approvals] = await Promise.all([
+  const today = todayISO();
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00+05:30`) + 864e5).toISOString();
+  const [tasksDue, awaiting, approvals, followUps, interviews] = await Promise.all([
     supabase.from("tasks").select("id", count).in("status", ["open", "in_progress"]).lte("due_date", todayISO()),
     supabase.from("applications").select("id", count).in("stage", ["new", "ai_review_ready"]),
     profile.role === "owner" || profile.role === "approver"
       ? supabase.from("approvals").select("id", count).eq("status", "pending")
       : Promise.resolve({ count: 0 }),
+    supabase.from("applications").select("id", count).in("stage", ["shortlisted", "contacting"]).lte("next_follow_up_on", today),
+    supabase.from("interviews").select("id", count).eq("status", "scheduled").gte("scheduled_start", `${today}T00:00:00+05:30`).lt("scheduled_start", tomorrow),
   ]);
 
   return (
@@ -22,7 +26,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar
         name={profile.full_name ?? profile.email ?? "Signed in"}
         roleLabel={ROLE_LABELS[profile.role]}
-        counts={{ tasks: tasksDue.count ?? 0, leads: awaiting.count ?? 0, approvals: approvals.count ?? 0 }}
+        counts={{
+          tasks: tasksDue.count ?? 0,
+          leads: awaiting.count ?? 0,
+          approvals: approvals.count ?? 0,
+          followUps: followUps.count ?? 0,
+          interviews: interviews.count ?? 0,
+        }}
       />
       <CommandPalette canCreate={profile.role === "owner" || profile.role === "recruiter"} />
       <main className="app-backdrop min-h-screen lg:pl-[264px]">
